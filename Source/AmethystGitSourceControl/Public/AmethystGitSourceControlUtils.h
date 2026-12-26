@@ -39,22 +39,6 @@ private:
 
 struct FGitVersion;
 
-class FGitLockedFilesCache
-{
-public:
-	static TMap<FString, FDateTime> LastUpdated;
-
-	static TMap<FString, FString> GetLockedFiles(const FString& RepositoryRoot);
-	static void SetLockedFiles(const FString& RepositoryRoot, const TMap<FString, FString>& NewLocks);
-	static void AddLockedFile(const FString& RepositoryRoot, const FString& FilePath, const FString& LockUser);
-	static void RemoveLockedFile(const FString& filePath);
-
-private:
-	static void OnFileLockChanged(const FString& filePath, const FString& lockUser, bool locked);
-	// update local read/write state when our own lock statuses change
-	static TMap<FString, TMap<FString, FString>> LockedFiles;
-};
-
 namespace AmethystGitSourceControlUtils
 {
 	/**

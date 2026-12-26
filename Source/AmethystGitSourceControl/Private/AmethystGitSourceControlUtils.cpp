@@ -28,7 +28,7 @@
 #include "AmethystGitSourceControlChangelistState.h"
 #include "Logging/MessageLog.h"
 #include "Misc/DateTime.h"
-#include "Misc/ScopeLock.h"
+#include "GitLockedFilesCache.h"
 #include "Misc/Timespan.h"
 
 #include "PackageTools.h"
@@ -80,66 +80,17 @@ const FString& FGitScopedTempFile::GetFilename() const
 	return Filename;
 }
 
-TMap<FString, FDateTime> FGitLockedFilesCache::LastUpdated;
-TMap<FString, TMap<FString, FString>> FGitLockedFilesCache::LockedFiles = TMap<FString, TMap<FString, FString>>();
-
-TMap<FString, FString> FGitLockedFilesCache::GetLockedFiles(const FString& RepositoryRoot)
+FGitLockedFilesCache& FGitLockedFilesCache::Get()
 {
-	if (const TMap<FString, FString>* RepositoryLocks = LockedFiles.Find(RepositoryRoot))
+	static FGitLockedFilesCache Cache([](const FString& File, const FString& User, bool bLocked)
 	{
-		return *RepositoryLocks;
-	}
-	return TMap<FString, FString>();
-}
-
-void FGitLockedFilesCache::SetLockedFiles(const FString& RepositoryRoot, const TMap<FString, FString>& NewLocks)
-{	
-	TMap<FString, FString>& RepositoryLocks = LockedFiles.FindOrAdd(RepositoryRoot);
-	for (auto lock : RepositoryLocks)
-	{
-		if (!NewLocks.Contains(lock.Key))
+		FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+		if (Module && Module->GetProvider().GetLockUser() == User)
 		{
-			OnFileLockChanged(lock.Key, lock.Value, false);
+			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*File, !bLocked);
 		}
-	}
-	
-	for (auto lock : NewLocks)
-	{		
-		if (!RepositoryLocks.Contains(lock.Key))
-		{
-			OnFileLockChanged(lock.Key, lock.Value, true);
-		}		
-	}
-
-	RepositoryLocks = NewLocks;
-}
-
-void FGitLockedFilesCache::AddLockedFile(const FString& RepositoryRoot, const FString& FilePath, const FString& LockUser)
-{
-	LockedFiles.FindOrAdd(RepositoryRoot).Add(FilePath, LockUser);
-	OnFileLockChanged(FilePath, LockUser, true);
-}
-
-void FGitLockedFilesCache::RemoveLockedFile(const FString& filePath)
-{
-	FString user;
-	for (auto& Repository : LockedFiles)
-	{
-		if (Repository.Value.RemoveAndCopyValue(filePath, user))
-		{
-			break;
-		}
-	}
-	OnFileLockChanged(filePath, user, false);
-}
-
-void FGitLockedFilesCache::OnFileLockChanged(const FString& filePath, const FString& lockUser, bool locked)
-{
-	const FString& LfsUserName = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
-	if (LfsUserName == lockUser)
-	{
-		FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*filePath, !locked);		
-	}
+	});
+	return Cache;
 }
 
 namespace AmethystGitSourceControlUtils
@@ -1597,23 +1548,20 @@ const FTimespan CacheLimit = FTimespan::FromSeconds(30);
 
 bool GetAllLocks(const FString& InRepositoryRoot, const FString& GitBinaryFallback, TArray<FString>& OutErrorMessages, TMap<FString, FString>& OutLocks, bool bInvalidateCache)
 {
-	// You may ask, why are we ignoring state cache, and instead maintaining our own lock cache?
-	// The answer is that state cache updating is another operation, and those that update status
-	// (and thus the state cache) are using GetAllLocks. However, querying remote locks are almost always
-	// irrelevant in most of those update status cases. So, we need to provide a fast way to provide
-	// an updated local lock state. We could do this through the relevant lfs lock command arguments, which
-	// as you will see below, we use only for offline cases, but the exec cost of doing this isn't worth it
-	// when we can easily maintain this cache here. So, we are really emulating an internal Git LFS locks cache
-	// call, which gets fed into the state cache, rather than reimplementing the state cache :)
-	const FDateTime CurrentTime = FDateTime::Now();
-	bool bCacheExpired = bInvalidateCache;
+	FGitLockedFilesCache& Cache = FGitLockedFilesCache::Get();
+	FDateTime LastUpdated;
 	if (!bInvalidateCache)
 	{
-		const FTimespan CacheTimeElapsed = CurrentTime - FGitLockedFilesCache::LastUpdated.FindRef(InRepositoryRoot);
-		bCacheExpired = CacheTimeElapsed > CacheLimit;
+		Cache.Read(InRepositoryRoot, OutLocks, LastUpdated);
+		if (FDateTime::Now() - LastUpdated <= CacheLimit)
+		{
+			return true;
+		}
 	}
+
+	OutLocks.Reset();
+	const uint64 Request = Cache.BeginRefresh(InRepositoryRoot);
 	bool bResult = false;
-	if (bCacheExpired)
 	{
 		// Our cache expired, or they asked us to expire cache. Query locks directly from the remote server.
 		TArray<FString> ErrorMessages;
@@ -1630,8 +1578,7 @@ bool GetAllLocks(const FString& InRepositoryRoot, const FString& GitBinaryFallba
 #endif
 				OutLocks.Add(MoveTemp(LockFile.LocalFilename), MoveTemp(LockFile.LockUser));
 			}
-			FGitLockedFilesCache::LastUpdated.Add(InRepositoryRoot, CurrentTime);
-			FGitLockedFilesCache::SetLockedFiles(InRepositoryRoot, OutLocks);
+			Cache.Publish(InRepositoryRoot, Request, FDateTime::Now(), OutLocks);
 			return bResult;
 		}
 		// We tried to invalidate the UE cache, but we failed for some reason. Try updating lock state from LFS cache.
@@ -1686,7 +1633,7 @@ bool GetAllLocks(const FString& InRepositoryRoot, const FString& GitBinaryFallba
 	if (!bResult)
 	{
 		// We can use our internally tracked local lock cache (an effective combination of --cached and --local)
-		OutLocks = FGitLockedFilesCache::GetLockedFiles(InRepositoryRoot);
+		Cache.Read(InRepositoryRoot, OutLocks, LastUpdated);
 		bResult = true;
 	}
 	return bResult;

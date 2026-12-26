@@ -4,6 +4,7 @@
 // or copy at http://opensource.org/licenses/MIT)
 
 #include "AmethystGitSourceControlOperations.h"
+#include "GitLockedFilesCache.h"
 
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -133,8 +134,8 @@ bool FGitCheckOutWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 		for (const auto& RelativeFile : RelativeFiles)
 		{
 			FString AbsoluteFile = FPaths::Combine(InCommand.PathToGitRoot, RelativeFile);
-			FGitLockedFilesCache::AddLockedFile(InCommand.PathToGitRoot, AbsoluteFile, LockUser);
 			FPaths::NormalizeFilename(AbsoluteFile);
+			FGitLockedFilesCache::Get().AddLockedFile(InCommand.PathToGitRoot, AbsoluteFile, LockUser);
 			AbsoluteFiles.Add(AbsoluteFile);
 		}
 
@@ -346,7 +347,7 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 						{
 							for (const auto& File : LockedFiles)
 							{
-								FGitLockedFilesCache::RemoveLockedFile(File);
+								FGitLockedFilesCache::Get().RemoveLockedFile(InCommand.PathToGitRoot, File);
 							}
 						}
 					}
@@ -585,7 +586,7 @@ bool FGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 			{
 				for (const auto& File : LockedFiles)
 				{
-					FGitLockedFilesCache::RemoveLockedFile(File);
+					FGitLockedFilesCache::Get().RemoveLockedFile(InCommand.PathToGitRoot, File);
 				}
 			}
 		}
