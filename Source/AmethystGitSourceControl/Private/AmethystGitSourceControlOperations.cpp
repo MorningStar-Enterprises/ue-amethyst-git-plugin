@@ -1,0 +1,901 @@
+// Copyright (c) 2014-2020 Sebastien Rombauts (sebastien.rombauts@gmail.com)
+//
+// Distributed under the MIT License (MIT) (See accompanying file LICENSE.txt
+// or copy at http://opensource.org/licenses/MIT)
+
+#include "AmethystGitSourceControlOperations.h"
+
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "SourceControlOperations.h"
+#include "ISourceControlModule.h"
+#include "AmethystGitSourceControlModule.h"
+#include "AmethystGitSourceControlCommand.h"
+#include "AmethystGitSourceControlUtils.h"
+#include "SourceControlHelpers.h"
+#include "Logging/MessageLog.h"
+#include "Misc/MessageDialog.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+#if ENGINE_MAJOR_VERSION >= 5
+#include "HAL/PlatformFileManager.h"
+#else
+#include "HAL/PlatformFilemanager.h"
+#endif
+
+#include <thread>
+
+#define LOCTEXT_NAMESPACE "AmethystGitSourceControl"
+
+FName FGitConnectWorker::GetName() const
+{
+	return "Connect";
+}
+
+bool FGitConnectWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	// The connect worker checks if we are connected to the remote server.
+	check(InCommand.Operation->GetName() == GetName());
+	TSharedRef<FConnect, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FConnect>(InCommand.Operation);
+
+	// Skip login operations, since Git does not have to login.
+	// It's not a big deal for async commands though, so let those go through.
+	// More information: this is a heuristic for cases where UE is trying to create
+	// a valid Perforce connection as a side effect for the connect worker. For Git,
+	// the connect worker has no side effects. It is simply a query to retrieve information
+	// to be displayed to the user, like in the revision control settings or on init.
+	// Therefore, there is no need for synchronously establishing a connection if not there.
+	if (InCommand.Concurrency == EConcurrency::Synchronous)
+	{
+		InCommand.bCommandSuccessful = true;
+		return true;
+	}
+
+	// Check Git availability
+	// We already know that Git is available if PathToGitBinary is not empty, since it is validated then.
+	if (InCommand.PathToGitBinary.IsEmpty())
+	{
+		const FText& NotFound = LOCTEXT("GitNotFound", "Failed to enable Git revision control. You need to install Git and ensure the plugin has a valid path to the git executable.");
+		InCommand.ResultInfo.ErrorMessages.Add(NotFound.ToString());
+		Operation->SetErrorText(NotFound);
+		InCommand.bCommandSuccessful = false;
+		return false;
+	}
+
+	// Get default branch: git remote show
+	
+	TArray<FString> Parameters {
+		TEXT("-h"), // Only limit to branches
+		TEXT("-q") // Skip printing out remote URL, we don't use it
+	};
+	
+	// Check if remote matches our refs.
+	// Could be useful in the future, but all we want to know right now is if connection is up.
+	// Parameters.Add("--exit-code");
+	TArray<FString> InfoMessages;
+	TArray<FString> ErrorMessages;
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("ls-remote"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), FAmethystGitSourceControlModule::GetEmptyStringArray(), InfoMessages, ErrorMessages);
+	if (!InCommand.bCommandSuccessful)
+	{
+		const FText& NotFound = LOCTEXT("GitRemoteFailed", "Failed Git remote connection. Ensure your repo is initialized, and check your connection to the Git host.");
+		InCommand.ResultInfo.ErrorMessages.Add(NotFound.ToString());
+		Operation->SetErrorText(NotFound);
+	}
+
+	// TODO: always return true, and enter an offline mode if could not connect to remote
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitConnectWorker::UpdateStates() const
+{
+	return false;
+}
+
+FName FGitCheckOutWorker::GetName() const
+{
+	return "CheckOut";
+}
+
+bool FGitCheckOutWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	// If we have nothing to process, exit immediately
+	if (InCommand.Files.Num() == 0)
+	{
+		return true;
+	}
+
+	check(InCommand.Operation->GetName() == GetName());
+
+	if (!InCommand.bUsingGitLfsLocking)
+	{
+		InCommand.bCommandSuccessful = false;
+		return InCommand.bCommandSuccessful;
+	}
+
+	// lock files: execute the LFS command on relative filenames
+	const TArray<FString>& RelativeFiles = AmethystGitSourceControlUtils::RelativeFilenames(InCommand.Files, InCommand.PathToGitRoot);
+
+	const TArray<FString>& LockableRelativeFiles = RelativeFiles.FilterByPredicate(AmethystGitSourceControlUtils::IsFileLFSLockable);
+
+	if (LockableRelativeFiles.Num() < 1)
+	{
+		InCommand.bCommandSuccessful = true;
+		return InCommand.bCommandSuccessful;
+	}
+
+	const bool bSuccess = AmethystGitSourceControlUtils::RunLFSCommand(TEXT("lock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary, FAmethystGitSourceControlModule::GetEmptyStringArray(), LockableRelativeFiles, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	InCommand.bCommandSuccessful = bSuccess;
+	const FString& LockUser = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
+	if (bSuccess)
+	{
+		TArray<FString> AbsoluteFiles;
+		for (const auto& RelativeFile : RelativeFiles)
+		{
+			FString AbsoluteFile = FPaths::Combine(InCommand.PathToGitRoot, RelativeFile);
+			FGitLockedFilesCache::AddLockedFile(InCommand.PathToGitRoot, AbsoluteFile, LockUser);
+			FPaths::NormalizeFilename(AbsoluteFile);
+			AbsoluteFiles.Add(AbsoluteFile);
+		}
+
+		AmethystGitSourceControlUtils::CollectNewStates(AbsoluteFiles, States, EFileState::Unset, ETreeState::Unset, ELockState::Locked);
+		for (auto& State : States)
+		{
+			State.Value.LockUser = LockUser;
+		}
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitCheckOutWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+static FText ParseCommitResults(const TArray<FString>& InResults)
+{
+	if (InResults.Num() >= 1)
+	{
+		const FString& FirstLine = InResults[0];
+		return FText::Format(LOCTEXT("CommitMessage", "Commited {0}."), FText::FromString(FirstLine));
+	}
+	return LOCTEXT("CommitMessageUnknown", "Submitted revision.");
+}
+
+FName FGitCheckInWorker::GetName() const
+{
+	return "CheckIn";
+}
+
+const FText EmptyCommitMsg;
+
+bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	check(InCommand.Operation->GetName() == GetName());
+
+	TSharedRef<FCheckIn, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCheckIn>(InCommand.Operation);
+
+	// make a temp file to place our commit message in
+	bool bDoCommit = InCommand.Files.Num() > 0;
+	const FText& CommitMsg = bDoCommit ? Operation->GetDescription() : EmptyCommitMsg;
+	FGitScopedTempFile CommitMsgFile(CommitMsg);
+	if (CommitMsgFile.GetFilename().Len() > 0)
+	{
+		FAmethystGitSourceControlProvider& Provider = FAmethystGitSourceControlModule::Get().GetProvider();
+
+		if (bDoCommit)
+		{
+			FString ParamCommitMsgFilename = TEXT("--file=\"");
+			ParamCommitMsgFilename += FPaths::ConvertRelativePathToFull(CommitMsgFile.GetFilename());
+			ParamCommitMsgFilename += TEXT("\"");
+			TArray<FString> CommitParameters {ParamCommitMsgFilename};
+			const TArray<FString>& FilesToCommit = AmethystGitSourceControlUtils::RelativeFilenames(InCommand.Files, InCommand.PathToRepositoryRoot);
+
+			// If no files were committed, this is false, so we treat it as if we never wanted to commit in the first place.
+			bDoCommit = AmethystGitSourceControlUtils::RunCommit(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, CommitParameters,
+														FilesToCommit, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+		}
+
+		// If we commit, we can push up the deleted state to gone
+		if (bDoCommit)
+		{
+			// Remove any deleted files from status cache
+			TArray<TSharedRef<ISourceControlState, ESPMode::ThreadSafe>> LocalStates;
+			Provider.GetState(InCommand.Files, LocalStates, EStateCacheUsage::Use);
+			for (const auto& State : LocalStates)
+			{
+				if (State->IsDeleted())
+				{
+					Provider.RemoveFileFromCache(State->GetFilename());
+				}
+			}
+			Operation->SetSuccessMessage(ParseCommitResults(InCommand.ResultInfo.InfoMessages));
+			const FString& Message = (InCommand.ResultInfo.InfoMessages.Num() > 0) ? InCommand.ResultInfo.InfoMessages[0] : TEXT("");
+			UE_LOG(LogSourceControl, Log, TEXT("commit successful: %s"), *Message);
+			AmethystGitSourceControlUtils::GetCommitInfo(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.CommitId, InCommand.CommitSummary);
+		}
+
+		// Collect difference between the remote and what we have on top of remote locally. This is to handle unpushed commits other than the one we just did.
+		// Doesn't matter that we're not synced. Because our local branch is always based on the remote.
+		TArray<FString> CommittedFiles;
+		FString BranchName;
+		bool bDiffSuccess;
+		if (AmethystGitSourceControlUtils::GetRemoteBranchName(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, BranchName))
+		{
+			TArray<FString> Parameters {"--name-only", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--"};
+			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("diff"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters,
+															  FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
+		}
+		else
+		{
+			// Get all non-remote commits and list out their files
+			TArray<FString> Parameters {"--branches", "--not" "--remotes", "--name-only", "--pretty="};
+			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("log"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters, FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
+			// Dedup files list between commits
+			CommittedFiles = TSet<FString>{CommittedFiles}.Array();
+		}
+
+		bool bUnpushedFiles;
+		TSet<FString> FilesToCheckIn {InCommand.Files};
+		if (bDiffSuccess)
+		{
+			// Only push if we have a difference (any commits at all, not just the one we just did)
+			bUnpushedFiles = CommittedFiles.Num() > 0;
+			CommittedFiles = AmethystGitSourceControlUtils::AbsoluteFilenames(CommittedFiles, InCommand.PathToRepositoryRoot);
+			FilesToCheckIn.Append(CommittedFiles.FilterByPredicate(AmethystGitSourceControlUtils::IsFileLFSLockable));
+		}
+		else
+		{
+			// Be cautious, try pushing anyway
+			bUnpushedFiles = true;
+		}
+
+		TArray<FString> PulledFiles;
+
+		// If we have unpushed files, push
+		if (bUnpushedFiles)
+		{
+			// TODO: configure remote
+			TArray<FString> PushParameters {TEXT("-u"), TEXT("origin"), TEXT("HEAD")};
+			InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("push"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot,
+																			 PushParameters, FAmethystGitSourceControlModule::GetEmptyStringArray(),
+																			 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+
+			if (!InCommand.bCommandSuccessful)
+			{
+				// if out of date, pull first, then try again
+				bool bWasOutOfDate = false;
+				for (const auto& PushError : InCommand.ResultInfo.ErrorMessages)
+				{
+					if ((PushError.Contains(TEXT("[rejected]")) && (PushError.Contains(TEXT("non-fast-forward")) || PushError.Contains(TEXT("fetch first")))) ||
+						PushError.Contains(TEXT("cannot lock ref")))
+					{
+						// Don't do it during iteration, want to append pull results to InCommand.ResultInfo.ErrorMessages
+						bWasOutOfDate = true;
+						break;
+					}
+				}
+				if (bWasOutOfDate)
+				{
+					// Get latest
+					const bool bFetched = AmethystGitSourceControlUtils::FetchRemote(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, false,
+																			 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+					if (bFetched)
+					{
+						// Update local with latest
+						const bool bPulled = AmethystGitSourceControlUtils::PullOrigin(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot,
+																			   FAmethystGitSourceControlModule::GetEmptyStringArray(), PulledFiles,
+																			   InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+						if (bPulled)
+						{
+							InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(
+								TEXT("push"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, PushParameters,
+								FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+						}
+					}
+
+					// Our push still wasn't successful
+					if (!InCommand.bCommandSuccessful)
+					{
+						if (!Provider.bPendingRestart)
+						{
+							// If it fails, just let the user do it
+							FText PushFailMessage(LOCTEXT("GitPush_OutOfDate_Msg", "Git Push failed because there are changes you need to pull.\n\n"
+																				   "An attempt was made to pull, but failed, because while the Unreal Editor is "
+																				   "open, files cannot always be updated.\n\n"
+																				   "Please exit the editor, and update the project again."));
+							FText PushFailTitle(LOCTEXT("GitPush_OutOfDate_Title", "Git Pull Required"));
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+							FMessageDialog::Open(EAppMsgType::Ok, PushFailMessage, PushFailTitle);
+#else
+							FMessageDialog::Open(EAppMsgType::Ok, PushFailMessage, &PushFailTitle);
+#endif
+							UE_LOG(LogSourceControl, Log, TEXT("Push failed because we're out of date, prompting user to resolve manually"));
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			InCommand.bCommandSuccessful = true;
+		}
+
+		// git-lfs: unlock files
+		if (InCommand.bUsingGitLfsLocking)
+		{
+			// If we successfully pushed (or didn't need to push), unlock the files marked for check in
+			if (InCommand.bCommandSuccessful)
+			{
+				// unlock files: execute the LFS command on relative filenames
+				// (unlock only locked files, that is, not Added files)
+				TArray<FString> LockedFiles;
+				AmethystGitSourceControlUtils::GetLockedFiles(FilesToCheckIn.Array(), LockedFiles);
+				if (LockedFiles.Num() > 0)
+				{
+					const TArray<FString>& FilesToUnlock = AmethystGitSourceControlUtils::RelativeFilenames(LockedFiles, InCommand.PathToGitRoot);
+
+					if (FilesToUnlock.Num() > 0)
+					{
+						// Not strictly necessary to succeed, so don't update command success
+						const bool bUnlockSuccess = AmethystGitSourceControlUtils::RunLFSCommand(TEXT("unlock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary,
+																						 FAmethystGitSourceControlModule::GetEmptyStringArray(), FilesToUnlock,
+																						 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+						if (bUnlockSuccess)
+						{
+							for (const auto& File : LockedFiles)
+							{
+								FGitLockedFilesCache::RemoveLockedFile(File);
+							}
+						}
+					}
+				}
+#if 0
+				for (const FString& File : FilesToCheckIn.Array())
+				{
+					FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*File, true);
+				}
+#endif
+			}
+		}
+
+		// Collect all the files we touched through the pull update
+		if (bUnpushedFiles && PulledFiles.Num())
+		{
+			FilesToCheckIn.Append(PulledFiles);
+		}
+		// Before, we added only lockable files from CommittedFiles. But now, we want to update all files, not just lockables.
+		FilesToCheckIn.Append(CommittedFiles);
+
+		// now update the status of our files
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking,
+															   FilesToCheckIn.Array(), InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		if (bSuccess)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+		return InCommand.bCommandSuccessful;
+	}
+
+	InCommand.bCommandSuccessful = false;
+
+	return false;
+}
+
+bool FGitCheckInWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitMarkForAddWorker::GetName() const
+{
+	return "MarkForAdd";
+}
+
+bool FGitMarkForAddWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	// If we have nothing to process, exit immediately
+	if (InCommand.Files.Num() == 0)
+	{
+		return true;
+	}
+
+	check(InCommand.Operation->GetName() == GetName());
+
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("add"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.Files, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+
+	if (InCommand.bCommandSuccessful)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Added, ETreeState::Staged);
+	}
+	else
+	{
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		if (bSuccess)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitMarkForAddWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitDeleteWorker::GetName() const
+{
+	return "Delete";
+}
+
+bool FGitDeleteWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	// If we have nothing to process, exit immediately
+	if (InCommand.Files.Num() == 0)
+	{
+		return true;
+	}
+
+	check(InCommand.Operation->GetName() == GetName());
+
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("rm"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.Files, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+
+	if (InCommand.bCommandSuccessful)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Deleted, ETreeState::Staged);
+	}
+	else
+	{
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		if (bSuccess)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitDeleteWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+
+void GroupFileCommandsForRevert(const TArray<FString>& InFiles, TArray<FString>& FilesToRemove, TArray<FString>& FilesToCheckout, TArray<FString>& FilesToReset, TArray<FString>& FilesToDelete)
+{
+	FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
+	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
+
+	TArray<TSharedRef<ISourceControlState, ESPMode::ThreadSafe>> LocalStates;
+	Provider.GetState(InFiles, LocalStates, EStateCacheUsage::Use);
+	for (const auto& State : LocalStates)
+	{
+		if (State->IsAdded())
+		{
+			if (FPaths::FileExists(State->GetFilename()))
+			{
+				// Git rm won't delete the file because the engine still has it in use, and reset won't work on a file which doesn't exist on disk
+				// so we have to delete it ourselves, and then remove it from the index.
+				if (USourceControlPreferences::ShouldDeleteNewFilesOnRevert())
+				{
+					FilesToDelete.Add(State->GetFilename());
+					FilesToRemove.Add(State->GetFilename());
+				}
+				else
+				{
+					FilesToReset.Add(State->GetFilename());
+				}
+			}
+			else
+			{
+				// When you delete a file through content browser, UE will send a revert command to allow us to clean up the stage state.
+				FilesToRemove.Add(State->GetFilename());
+			}
+		}
+		// Checkout to head will reset the file back to what it is in your current commit, and reset the index.
+		else if (State->CanRevert())
+		{
+			FilesToCheckout.Add(State->GetFilename());
+		}
+	}
+}
+
+FName FGitRevertWorker::GetName() const
+{
+	return "Revert";
+}
+
+bool FGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	InCommand.bCommandSuccessful = true;
+
+	// Filter files by status
+	const bool bRevertAll = InCommand.Files.Num() == 0;
+	if (bRevertAll)
+	{
+		TArray<FString> Params;
+		Params.Add(TEXT("--hard"));
+		InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunCommand(TEXT("reset"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Params, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+
+		Params.Reset(2);
+		Params.Add(TEXT("-f")); // force
+		Params.Add(TEXT("-d")); // remove directories
+		InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunCommand(TEXT("clean"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Params, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	}
+	else
+	{
+		TArray<FString> FilesToRemove;
+		TArray<FString> FilesToCheckout;
+		TArray<FString> FilesToReset;
+		TArray<FString> FilesToDelete;
+		GroupFileCommandsForRevert(InCommand.Files, FilesToRemove, FilesToCheckout, FilesToReset, FilesToDelete);
+
+		// Verify we haven't missed performing an operation on any file passed on for revert
+		ensure(FilesToRemove.Num() + FilesToCheckout.Num() + FilesToReset.Num() == InCommand.Files.Num());
+
+		for (const FString& FileName : FilesToDelete)
+		{
+			bool RequireExists = true;
+			bool EvenReadOnly = true;
+			IFileManager::Get().Delete(*FileName, RequireExists, EvenReadOnly);
+		}
+		if (FilesToReset.Num() > 0)
+		{
+			InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunCommand(TEXT("reset"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), FilesToReset, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+		}
+		if (FilesToRemove.Num() > 0)
+		{
+			// "Added" files that have been deleted needs to be removed from revision control
+			InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunCommand(TEXT("rm"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), FilesToRemove, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+		}
+		if (FilesToCheckout.Num() > 0)
+		{
+			// HEAD param allows us to re-pull files which have been deleted.
+			TArray<FString> Params;
+			Params.Add(TEXT("HEAD"));
+			// Checkout back to the last commit for any modified files.
+			InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunCommand(TEXT("checkout"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Params, FilesToCheckout, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+		}
+	}
+
+	// This is all the files we "asked" to revert, in the case of InCommand.Files everything *should* be changed
+	// in the case where we didn't pass in any files, we ran a revert on the repository root, so we should refresh everything
+	const TArray<FString>& RequestedReverts = bRevertAll ? FAmethystGitSourceControlModule::Get().GetProvider().GetFilesInCache() : InCommand.Files;
+	if (InCommand.bUsingGitLfsLocking)
+	{
+		// unlock files: execute the LFS command on relative filenames
+		TArray<FString> LockedFiles;
+		AmethystGitSourceControlUtils::GetLockedFiles(RequestedReverts, LockedFiles);
+		if (LockedFiles.Num() > 0)
+		{
+			const TArray<FString>& RelativeFiles = AmethystGitSourceControlUtils::RelativeFilenames(LockedFiles, InCommand.PathToGitRoot);
+			InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunLFSCommand(TEXT("unlock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary, FAmethystGitSourceControlModule::GetEmptyStringArray(), RelativeFiles,
+																				 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+			if (InCommand.bCommandSuccessful)
+			{
+				for (const auto& File : LockedFiles)
+				{
+					FGitLockedFilesCache::RemoveLockedFile(File);
+				}
+			}
+		}
+	}
+
+	// now update the status of our files
+	TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+	bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, RequestedReverts, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+	if (bSuccess)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+	}
+	AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitRevertWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitSyncWorker::GetName() const
+{
+	return "Sync";
+}
+
+bool FGitSyncWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	TArray<FString> Results;
+	const bool bFetched = AmethystGitSourceControlUtils::FetchRemote(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, false, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	if (!bFetched)
+	{
+		return false;
+	}
+
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::PullOrigin(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.Files, InCommand.Files, Results, InCommand.ResultInfo.ErrorMessages);
+
+	// now update the status of our files
+	TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+	const bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking,
+																 InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+	if (bSuccess)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+	}
+	AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+	AmethystGitSourceControlUtils::GetCommitInfo(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.CommitId, InCommand.CommitSummary);
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitSyncWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitFetch::GetName() const
+{
+	return "Fetch";
+}
+
+FText FGitFetch::GetInProgressString() const
+{
+	// TODO Configure origin
+	return LOCTEXT("SourceControl_Push", "Fetching from remote origin...");
+}
+
+FName FGitFetchWorker::GetName() const
+{
+	return "Fetch";
+}
+
+bool FGitFetchWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::FetchRemote(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking,
+																	  InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	if (!InCommand.bCommandSuccessful)
+	{
+		return false;
+	}
+
+	check(InCommand.Operation->GetName() == GetName());
+	TSharedRef<FGitFetch, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGitFetch>(InCommand.Operation);
+
+	if (Operation->bUpdateStatus)
+	{
+		// Now update the status of all our files
+		const TArray<FString> ProjectDirs = AmethystGitSourceControlUtils::GetSourceControlledAssetPaths();
+
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking,
+																			  ProjectDirs, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+		if (InCommand.bCommandSuccessful)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitFetchWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitUpdateStatusWorker::GetName() const
+{
+	return "UpdateStatus";
+}
+
+bool FGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	check(InCommand.Operation->GetName() == GetName());
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FUpdateStatus>(InCommand.Operation);
+
+	if(InCommand.Files.Num() > 0)
+	{
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+		if (InCommand.bCommandSuccessful)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+			if (Operation->ShouldUpdateHistory())
+			{
+				for (const auto& State : UpdatedStates)
+				{
+					const FString& File = State.Key;
+					TAmethystGitSourceControlHistory History;
+
+					if (State.Value.IsConflicted())
+					{
+						// In case of a merge conflict, we first need to get the tip of the "remote branch" (MERGE_HEAD)
+						AmethystGitSourceControlUtils::RunGetHistory(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File, true,
+															 InCommand.ResultInfo.ErrorMessages, History);
+					}
+					// Get the history of the file in the current branch
+					InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunGetHistory(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File, false,
+																						 InCommand.ResultInfo.ErrorMessages, History);
+					Histories.Add(*File, History);
+				}
+			}
+		}
+	}
+	else
+	{
+		// no path provided: only update the status of assets in Content/ directory and also Config files
+		const TArray<FString> ProjectDirs = AmethystGitSourceControlUtils::GetSourceControlledAssetPaths();
+		
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, ProjectDirs, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+		if (InCommand.bCommandSuccessful)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+	}
+
+	AmethystGitSourceControlUtils::GetCommitInfo(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.CommitId, InCommand.CommitSummary);
+
+	// don't use the ShouldUpdateModifiedState() hint here as it is specific to Perforce: the above normal Git status has already told us this information (like Git and Mercurial)
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitUpdateStatusWorker::UpdateStates() const
+{
+	bool bUpdated = AmethystGitSourceControlUtils::UpdateCachedStates(States);
+
+	FAmethystGitSourceControlModule& AmethystGitSourceControl = FModuleManager::GetModuleChecked<FAmethystGitSourceControlModule>( "AmethystGitSourceControl" );
+	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
+	const bool bUsingGitLfsLocking = Provider.UsesCheckout();
+
+	// TODO without LFS : Workaround a bug with the Source Control Module not updating file state after a simple "Save" with no "Checkout" (when not using File Lock)
+	const FDateTime Now = bUsingGitLfsLocking ? FDateTime::Now() : FDateTime::MinValue();
+
+	// add history, if any
+	for(const auto& History : Histories)
+	{
+		TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(History.Key);
+		State->History = History.Value;
+		State->TimeStamp = Now;
+		bUpdated = true;
+	}
+
+	return bUpdated;
+}
+
+FName FGitCopyWorker::GetName() const
+{
+	return "Copy";
+}
+
+bool FGitCopyWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	check(InCommand.Operation->GetName() == GetName());
+
+	// Copy or Move operation on a single file : Git does not need an explicit copy nor move,
+	// but after a Move the Editor create a redirector file with the old asset name that points to the new asset.
+	// The redirector needs to be committed with the new asset to perform a real rename.
+	// => the following is to "MarkForAdd" the redirector, but it still need to be committed by selecting the whole directory and "check-in"
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("add"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.Files, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+
+	if (InCommand.bCommandSuccessful)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Added, ETreeState::Staged);
+	}
+	else
+	{
+		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+		const bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+		if (bSuccess)
+		{
+			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+		}
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitCopyWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitResolveWorker::GetName() const
+{
+	return "Resolve";
+}
+
+bool FGitResolveWorker::Execute( class FAmethystGitSourceControlCommand& InCommand )
+{
+	check(InCommand.Operation->GetName() == GetName());
+
+	// mark the conflicting files as resolved:
+	TArray<FString> Results;
+	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(TEXT("add"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.Files, Results, InCommand.ResultInfo.ErrorMessages);
+
+	// now update the status of our files
+	TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+	const bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+	AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
+	if (bSuccess)
+	{
+		AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FGitResolveWorker::UpdateStates() const
+{
+	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+#if ENGINE_MAJOR_VERSION == 5
+FName FGitMoveToChangelistWorker::GetName() const
+{
+	return "MoveToChangelist";
+}
+
+bool FGitMoveToChangelistWorker::UpdateStates() const
+{
+	return true;
+}
+
+bool FGitMoveToChangelistWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	check(InCommand.Operation->GetName() == GetName());
+
+	FAmethystGitSourceControlChangelist DestChangelist = InCommand.Changelist;
+	bool bResult = false;
+	if(DestChangelist.GetName().Equals(TEXT("Staged")))
+	{
+		bResult = AmethystGitSourceControlUtils::RunCommand(TEXT("add"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), InCommand.Files, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	}
+	else if(DestChangelist.GetName().Equals(TEXT("Working")))
+	{
+		TArray<FString> Parameter;
+		Parameter.Add(TEXT("--staged"));
+		bResult = AmethystGitSourceControlUtils::RunCommand(TEXT("restore"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameter, InCommand.Files, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
+	}
+	
+	if (bResult)
+	{
+		TMap<FString, FAmethystGitSourceControlState> DummyStates;
+		AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.InfoMessages, DummyStates);
+	}
+	return bResult;
+}
+
+FName FGitUpdateStagingWorker::GetName() const
+{
+	return "UpdateChangelistsStatus";
+}
+
+bool FGitUpdateStagingWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	return AmethystGitSourceControlUtils::UpdateChangelistStateByCommand();
+}
+
+bool FGitUpdateStagingWorker::UpdateStates() const
+{
+	return true;
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

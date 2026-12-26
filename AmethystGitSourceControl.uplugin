@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"Version": 100,
+	"VersionName": "1.00",
+	"FriendlyName": "Git LFS Amethyst Edition",
+	"Description": "Git source control management for Unreal Engine Amethyst Edition",
+	"Category": "Source Control",
+	"CreatedBy": "MorningStar Enterprises",
+	"CreatedByURL": "https://morningstarint.com",
+	"DocsURL": "https://github.com/MorningStar-Enterprises/amethyst-git-plugin/blob/release/README.md",
+	"SupportURL": "https://github.com/MorningStar-Enterprises/amethyst-git-plugin/issues",
+	"EnabledByDefault": true,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "AmethystGitSourceControl",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}
