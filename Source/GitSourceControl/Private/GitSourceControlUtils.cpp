@@ -144,7 +144,7 @@ void FGitLockedFilesCache::OnFileLockChanged(const FString& filePath, const FStr
 
 namespace GitSourceControlUtils
 {
-	FString ChangeRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths, const FString& PathToRepositoryRoot)
+	FString ChangeRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths, const FString& PathToGitBinary, const FString& PathToRepositoryRoot)
 	{
 		FString Ret = PathToRepositoryRoot;
 		// note this is not going to support operations where selected files are in different repositories
@@ -186,25 +186,32 @@ namespace GitSourceControlUtils
 				}
 			}
 		}
-#if ENGINE_MAJOR_VERSION >= 5
-		if (!PackageNotIncludedInGit.IsEmpty())
-#else
-		if (PackageNotIncludedInGit.Num() > 0)
-#endif
+		for (const FString& File : PackageNotIncludedInGit)
 		{
-			for (const FString& ToRemoveFile : PackageNotIncludedInGit)
+			AbsoluteFilePaths.Remove(File);
+		}
+
+		if (AbsoluteFilePaths.Num() > 0 && !Ret.IsEmpty() && !PathToGitBinary.IsEmpty())
+		{
+			// Query the owning repository. Git skips tracked files and returns 1 for no matches.
+			TArray<FString> IgnoredFiles;
+			TArray<FString> ErrorMessages;
+			RunCommand(TEXT("-c core.quotePath=false check-ignore"), PathToGitBinary, Ret,
+				{ TEXT("--") }, AbsoluteFilePaths, IgnoredFiles, ErrorMessages);
+			for (FString& File : IgnoredFiles)
 			{
-				AbsoluteFilePaths.Remove(ToRemoveFile);
+				File.RemoveFromEnd(TEXT("\r"));
+				AbsoluteFilePaths.Remove(File);
 			}
 		}
 
 		return Ret;
 	}
 
-	FString ChangeRepositoryRootIfSubmodule(FString & AbsoluteFilePath, const FString& PathToRepositoryRoot)
+	FString ChangeRepositoryRootIfSubmodule(FString & AbsoluteFilePath, const FString& PathToGitBinary, const FString& PathToRepositoryRoot)
 	{
 		TArray<FString> AbsoluteFilePaths = { AbsoluteFilePath };
-		return ChangeRepositoryRootIfSubmodule(AbsoluteFilePaths, PathToRepositoryRoot);
+		return ChangeRepositoryRootIfSubmodule(AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot);
 	}
 
 // Launch the Git command line process and extract its results & errors
@@ -1770,7 +1777,11 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 					 TArray<FString>& OutErrorMessages, TMap<FString, FGitSourceControlState>& OutStates)
 {
 	TArray<FString> StatusFiles = InFiles;
-	const FString StatusRepositoryRoot = ChangeRepositoryRootIfSubmodule(StatusFiles, InRepositoryRoot);
+	const FString StatusRepositoryRoot = ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
+	if (InFiles.Num() > 0 && StatusFiles.Num() == 0)
+	{
+		return true;
+	}
 
 	// Remove files that aren't in the repository
 	const TArray<FString>& RepoFiles = StatusFiles.FilterByPredicate([StatusRepositoryRoot](const FString& File) { return File.StartsWith(StatusRepositoryRoot); });
@@ -1783,7 +1794,6 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 	TArray<FString> Parameters;
 	Parameters.Add(TEXT("--porcelain"));
 	Parameters.Add(TEXT("-uall")); // make sure we use -uall to list all files instead of directories
-	// We skip checking ignored since no one ignores files that Unreal would read in as revision controlled (Content/{*.uasset,*.umap},Config/*.ini).
 	TArray<FString> Results;
 	// avoid locking the index when not needed (useful for status updates)
 	const bool bResult = RunCommand(TEXT("--no-optional-locks status"), InPathToGitBinary, StatusRepositoryRoot, Parameters, RepoFiles, Results, OutErrorMessages);
@@ -1829,7 +1839,11 @@ bool UpdateFileStagingOnSavedInternal(const FString& Filename)
 	{
 		TArray<FString> File;
 		File.Add(Filename);
-		const FString RepositoryRoot = ChangeRepositoryRootIfSubmodule(File, Provider.GetPathToRepositoryRoot());
+		const FString RepositoryRoot = ChangeRepositoryRootIfSubmodule(File, Provider.GetGitBinaryPath(), Provider.GetPathToRepositoryRoot());
+		if (File.Num() == 0)
+		{
+			return true;
+		}
 		TArray<FString> DummyResults;
 		TArray<FString> DummyMsgs;
 		bResult = RunCommand(TEXT("add"), Provider.GetGitBinaryPath(), RepositoryRoot, FGitSourceControlModule::GetEmptyStringArray(), File, DummyResults, DummyMsgs);

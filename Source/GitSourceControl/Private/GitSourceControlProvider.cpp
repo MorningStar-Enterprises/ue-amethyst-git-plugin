@@ -482,7 +482,15 @@ ECommandResult::Type FGitSourceControlProvider::Execute( const FSourceControlOpe
 	}
 
 	FGitSourceControlCommand* Command = new FGitSourceControlCommand(InOperation, Worker.ToSharedRef());
+	const bool bHadExplicitFiles = AbsoluteFiles.Num() > 0;
 	Command->UpdateRepositoryRootIfSubmodule(AbsoluteFiles);
+	if (bHadExplicitFiles && AbsoluteFiles.Num() == 0)
+	{
+		delete Command;
+		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Succeeded);
+		return ECommandResult::Succeeded;
+	}
+
 	Command->Files = AbsoluteFiles;
 	Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 
