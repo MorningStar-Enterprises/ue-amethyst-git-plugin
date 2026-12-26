@@ -29,6 +29,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/DateTime.h"
 #include "GitLockedFilesCache.h"
+#include "GitSubmittedLocks.h"
 #include "Misc/Timespan.h"
 
 #include "PackageTools.h"
@@ -915,7 +916,7 @@ Content\ThirdPersonBP\Blueprints\ThirdPersonCharacter.uasset    ID:891
 class FGitLfsLocksParser
 {
 public:
-	FGitLfsLocksParser(const FString& InRepositoryRoot, const FString& InStatus, const bool bAbsolutePaths = true)
+	FGitLfsLocksParser(const FString& InRepositoryRoot, const FString& InStatus, const bool bAbsolutePaths = true, const bool bAssumeLocalOwner = true)
 	{
 		TArray<FString> Informations;
 		InStatus.ParseIntoArray(Informations, TEXT("\t"), true);
@@ -931,8 +932,11 @@ public:
 			// Filename ID (or we expect it to be the username, but it's empty, or is the ID, we have to assume it's the current user)
 			if (Informations.Num() == 2 || Informations[1].IsEmpty() || Informations[1].StartsWith(TEXT("ID:")))
 			{
-				// TODO: thread safety
-				LockUser = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
+				// Display callers retain the legacy fallback. Unlock requires explicit ownership.
+				if (bAssumeLocalOwner)
+				{
+					LockUser = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
+				}
 			}
 			// Filename Username ID
 			else
@@ -947,6 +951,36 @@ public:
 	// Name of user who has file locked
 	FString LockUser;
 };
+
+bool CollectSubmittedLocks(const FString& RepositoryRoot, const FString& LockUser,
+	const TArray<FString>& SubmittedFiles, bool bPushSucceeded,
+	TFunctionRef<bool(TArray<FString>&)> QueryLocks, TArray<FString>& OutFiles)
+{
+	OutFiles.Reset();
+	if (!bPushSucceeded || SubmittedFiles.IsEmpty())
+	{
+		return true;
+	}
+	TArray<FString> Results;
+	if (RepositoryRoot.IsEmpty() || LockUser.IsEmpty() || !QueryLocks(Results))
+	{
+		return false;
+	}
+
+	// Match the exact submitted paths. A missing file is normal after committing a deletion.
+	TSet<FString> Remaining(SubmittedFiles);
+	for (const FString& Result : Results)
+	{
+		const FGitLfsLocksParser Lock(RepositoryRoot, Result, true, false);
+		if (Lock.LockUser.Equals(LockUser, ESearchCase::CaseSensitive)
+			&& FPaths::IsUnderDirectory(Lock.LocalFilename, RepositoryRoot)
+			&& Remaining.Remove(Lock.LocalFilename) > 0)
+		{
+			OutFiles.Add(Lock.LocalFilename);
+		}
+	}
+	return true;
+}
 
 /**
  * @brief Extract the relative filename from a Git status result.

@@ -5,6 +5,7 @@
 
 #include "AmethystGitSourceControlOperations.h"
 #include "GitLockedFilesCache.h"
+#include "GitSubmittedLocks.h"
 
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -178,7 +179,7 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 	TSharedRef<FCheckIn, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCheckIn>(InCommand.Operation);
 
 	// make a temp file to place our commit message in
-	bool bDoCommit = InCommand.Files.Num() > 0;
+	const bool bDoCommit = InCommand.Files.Num() > 0;
 	const FText& CommitMsg = bDoCommit ? Operation->GetDescription() : EmptyCommitMsg;
 	FGitScopedTempFile CommitMsgFile(CommitMsg);
 	if (CommitMsgFile.GetFilename().Len() > 0)
@@ -193,23 +194,11 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 			TArray<FString> CommitParameters {ParamCommitMsgFilename};
 			const TArray<FString>& FilesToCommit = AmethystGitSourceControlUtils::RelativeFilenames(InCommand.Files, InCommand.PathToRepositoryRoot);
 
-			// If no files were committed, this is false, so we treat it as if we never wanted to commit in the first place.
-			bDoCommit = AmethystGitSourceControlUtils::RunCommit(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, CommitParameters,
-														FilesToCommit, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
-		}
-
-		// If we commit, we can push up the deleted state to gone
-		if (bDoCommit)
-		{
-			// Remove any deleted files from status cache
-			TArray<TSharedRef<ISourceControlState, ESPMode::ThreadSafe>> LocalStates;
-			Provider.GetState(InCommand.Files, LocalStates, EStateCacheUsage::Use);
-			for (const auto& State : LocalStates)
+			if (!AmethystGitSourceControlUtils::RunCommit(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot,
+				CommitParameters, FilesToCommit, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages))
 			{
-				if (State->IsDeleted())
-				{
-					Provider.RemoveFileFromCache(State->GetFilename());
-				}
+				InCommand.bCommandSuccessful = false;
+				return false;
 			}
 			Operation->SetSuccessMessage(ParseCommitResults(InCommand.ResultInfo.InfoMessages));
 			const FString& Message = (InCommand.ResultInfo.InfoMessages.Num() > 0) ? InCommand.ResultInfo.InfoMessages[0] : TEXT("");
@@ -224,15 +213,15 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 		bool bDiffSuccess;
 		if (AmethystGitSourceControlUtils::GetRemoteBranchName(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, BranchName))
 		{
-			TArray<FString> Parameters {"--name-only", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--"};
-			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("diff"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters,
+			TArray<FString> Parameters {"--name-only", "--no-renames", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--"};
+			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("-c core.quotePath=false diff"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters,
 															  FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
 		}
 		else
 		{
 			// Get all non-remote commits and list out their files
-			TArray<FString> Parameters {"--branches", "--not" "--remotes", "--name-only", "--pretty="};
-			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("log"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters, FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
+			TArray<FString> Parameters {"--name-only", "--no-renames", "--pretty=", "HEAD", "--not", "--remotes=origin", "--"};
+			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("-c core.quotePath=false log"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters, FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
 			// Dedup files list between commits
 			CommittedFiles = TSet<FString>{CommittedFiles}.Array();
 		}
@@ -323,41 +312,55 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 			InCommand.bCommandSuccessful = true;
 		}
 
-		// git-lfs: unlock files
+		// Capture owned locks before evicting deleted states. A retry may have no local state
+		// at all, so use the pushed paths and the owning repository's current LFS listing.
 		if (InCommand.bUsingGitLfsLocking)
 		{
-			// If we successfully pushed (or didn't need to push), unlock the files marked for check in
-			if (InCommand.bCommandSuccessful)
+			TArray<FString> LockedFiles;
+			const bool bPushed = bUnpushedFiles && InCommand.bCommandSuccessful;
+			const auto QueryLocks = [&InCommand](TArray<FString>& Results)
 			{
-				// unlock files: execute the LFS command on relative filenames
-				// (unlock only locked files, that is, not Added files)
-				TArray<FString> LockedFiles;
-				AmethystGitSourceControlUtils::GetLockedFiles(FilesToCheckIn.Array(), LockedFiles);
-				if (LockedFiles.Num() > 0)
+				return AmethystGitSourceControlUtils::RunLFSCommand(TEXT("locks"), InCommand.PathToGitRoot,
+					InCommand.PathToGitBinary, {}, {}, Results, InCommand.ResultInfo.ErrorMessages);
+			};
+			if (!bDiffSuccess || !AmethystGitSourceControlUtils::CollectSubmittedLocks(InCommand.PathToGitRoot,
+				Provider.GetLockUser(), CommittedFiles, bPushed, QueryLocks, LockedFiles))
+			{
+				if (bPushed)
 				{
-					const TArray<FString>& FilesToUnlock = AmethystGitSourceControlUtils::RelativeFilenames(LockedFiles, InCommand.PathToGitRoot);
-
-					if (FilesToUnlock.Num() > 0)
+					InCommand.ResultInfo.ErrorMessages.Add(TEXT("Push succeeded, but LFS lock ownership could not be verified. Check git lfs locks."));
+				}
+			}
+			else if (!LockedFiles.IsEmpty())
+			{
+				const TArray<FString> RelativeFiles = AmethystGitSourceControlUtils::RelativeFilenames(LockedFiles, InCommand.PathToGitRoot);
+				if (RelativeFiles.Num() == LockedFiles.Num() &&
+					AmethystGitSourceControlUtils::RunLFSCommand(TEXT("unlock"), InCommand.PathToGitRoot,
+						InCommand.PathToGitBinary, {}, RelativeFiles, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages))
+				{
+					for (const FString& File : LockedFiles)
 					{
-						// Not strictly necessary to succeed, so don't update command success
-						const bool bUnlockSuccess = AmethystGitSourceControlUtils::RunLFSCommand(TEXT("unlock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary,
-																						 FAmethystGitSourceControlModule::GetEmptyStringArray(), FilesToUnlock,
-																						 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
-						if (bUnlockSuccess)
-						{
-							for (const auto& File : LockedFiles)
-							{
-								FGitLockedFilesCache::Get().RemoveLockedFile(InCommand.PathToGitRoot, File);
-							}
-						}
+						FGitLockedFilesCache::Get().RemoveLockedFile(InCommand.PathToGitRoot, File);
 					}
 				}
-#if 0
-				for (const FString& File : FilesToCheckIn.Array())
+				else
 				{
-					FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*File, true);
+					InCommand.ResultInfo.ErrorMessages.Add(TEXT("Push succeeded, but some LFS locks may remain. Check git lfs locks."));
 				}
-#endif
+			}
+		}
+
+		if (bDoCommit && InCommand.bCommandSuccessful)
+		{
+			// Remove any deleted files from status cache
+			TArray<TSharedRef<ISourceControlState, ESPMode::ThreadSafe>> LocalStates;
+			Provider.GetState(InCommand.Files, LocalStates, EStateCacheUsage::Use);
+			for (const auto& State : LocalStates)
+			{
+				if (State->IsDeleted())
+				{
+					Provider.RemoveFileFromCache(State->GetFilename());
+				}
 			}
 		}
 
