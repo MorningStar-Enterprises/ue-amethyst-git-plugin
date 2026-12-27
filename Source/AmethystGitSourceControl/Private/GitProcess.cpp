@@ -2,6 +2,7 @@
 // Distributed under the MIT License (see LICENSE.txt).
 
 #include "GitProcess.h"
+#include "AmethystGitSourceControlCommand.h"
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -72,6 +73,10 @@ bool Run(const FString& Binary, const FString& Arguments, const FString& Command
 	OutReturnCode = -1;
 	OutBytes.Reset();
 	OutErrors.Reset();
+	if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+	{
+		return false;
+	}
 	FOutputPipe Output, Errors;
 	if (!Output.Open() || !Errors.Open())
 	{
@@ -125,6 +130,16 @@ bool Run(const FString& Binary, const FString& Arguments, const FString& Command
 		if (!bRunning && !bOutput && !bErrors)
 		{
 			break;
+		}
+		// Only the owning worker may terminate its allowlisted read-only child.
+		if (bQuery && FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			if (bRunning)
+			{
+				FPlatformProcess::TerminateProc(Process, true);
+			}
+			OutBytes.Reset();
+			return false;
 		}
 		if (Timeout > 0 && Elapsed >= Timeout && bRunning)
 		{

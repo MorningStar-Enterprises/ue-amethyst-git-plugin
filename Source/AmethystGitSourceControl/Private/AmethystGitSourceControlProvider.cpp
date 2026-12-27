@@ -353,6 +353,7 @@ void FAmethystGitSourceControlProvider::Close()
 	// while the workers finish, without dispatching editor callbacks during teardown.
 	for (FAmethystGitSourceControlCommand* Command : CommandQueue)
 	{
+		Command->Cancel();
 		if (GThreadPool && GThreadPool->RetractQueuedWork(Command))
 		{
 			Command->Abandon();
@@ -601,7 +602,7 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 
 	FAmethystGitSourceControlCommand* Command = new FAmethystGitSourceControlCommand(InOperation, Worker.ToSharedRef());
 	const bool bHadExplicitFiles = AbsoluteFiles.Num() > 0;
-	Command->bPrepareFiles = InConcurrency == EConcurrency::Asynchronous;
+	Command->bPrepareFiles = InConcurrency == EConcurrency::Asynchronous || Command->CanCancel();
 	if (!Command->bPrepareFiles)
 	{
 		Command->UpdateRepositoryRootIfSubmodule(AbsoluteFiles);
@@ -657,42 +658,25 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 	}
 }
 
-#if ENGINE_MAJOR_VERSION < 5
-bool FAmethystGitSourceControlProvider::CanCancelOperation( const FSourceControlOperationRef& InOperation ) const
-#else
-bool FAmethystGitSourceControlProvider::CanCancelOperation( const FSourceControlOperationRef& InOperation ) const
-#endif
+bool FAmethystGitSourceControlProvider::CanCancelOperation(const FSourceControlOperationRef& InOperation) const
 {
-	// TODO: maybe support cancellation again?
-#if 0
-	for (int32 CommandIndex = 0; CommandIndex < CommandQueue.Num(); ++CommandIndex)
+	return CommandQueue.ContainsByPredicate([&InOperation](const FAmethystGitSourceControlCommand* Command)
 	{
-		const FAmethystGitSourceControlCommand& Command = *CommandQueue[CommandIndex];
-		if (Command.Operation == InOperation)
-		{
-			check(Command.bAutoDelete);
-			return true;
-		}
-	}
-#endif
-
-	// operation was not in progress!
-	return false;
+		return Command->Operation == InOperation && Command->CanCancel();
+	});
 }
 
-#if ENGINE_MAJOR_VERSION < 5
-void FAmethystGitSourceControlProvider::CancelOperation( const FSourceControlOperationRef& InOperation )
-#else
-void FAmethystGitSourceControlProvider::CancelOperation( const FSourceControlOperationRef& InOperation )
-#endif
+void FAmethystGitSourceControlProvider::CancelOperation(const FSourceControlOperationRef& InOperation)
 {
-	for (int32 CommandIndex = 0; CommandIndex < CommandQueue.Num(); ++CommandIndex)
+	for (FAmethystGitSourceControlCommand* Command : CommandQueue)
 	{
-		FAmethystGitSourceControlCommand& Command = *CommandQueue[CommandIndex];
-		if (Command.Operation == InOperation)
+		if (Command->Operation == InOperation && Command->CanCancel())
 		{
-			check(Command.bAutoDelete);
-			Command.Cancel();
+			Command->Cancel();
+			if (GThreadPool && GThreadPool->RetractQueuedWork(Command))
+			{
+				Command->Abandon();
+			}
 			return;
 		}
 	}
@@ -828,6 +812,11 @@ void FAmethystGitSourceControlProvider::UpdateRepositoryStatus(const class FAmet
 
 void FAmethystGitSourceControlProvider::PublishChangelists(TUniqueFunction<void()> Apply)
 {
+	if (auto* Query = FAmethystGitSourceControlCommand::GetActiveQuery())
+	{
+		Query->ChangelistSnapshot = MoveTemp(Apply);
+		return;
+	}
 	if (IsInGameThread())
 	{
 		Apply();
@@ -997,23 +986,21 @@ void FAmethystGitSourceControlProvider::Tick()
 			// Apply snapshots queued after the start of this tick before notifying listeners.
 			ProcessPackageTasks();
 
-			if (Command.bWorkerExecuted && !Command.IsCanceled())
-			{
-				// Update repository status on UpdateStatus operations
-				UpdateRepositoryStatus(Command);
-			}
-
-			// let command update the states of any files
-			bStatesUpdated |= Command.bWorkerExecuted && Command.Worker->UpdateStates();
-
-			// dump any messages to output log
-			OutputCommandMessages(Command);
-
-			// run the completion delegate callback if we have one bound
 			if (!Command.IsCanceled())
 			{
-				Command.ReturnResults();
+				if (Command.ChangelistSnapshot)
+				{
+					Command.ChangelistSnapshot();
+				}
+				if (Command.bWorkerExecuted)
+				{
+					UpdateRepositoryStatus(Command);
+					bStatesUpdated |= Command.Worker->UpdateStates();
+				}
+				OutputCommandMessages(Command);
 			}
+			// Dispatch exactly once, after the worker has stopped touching its results.
+			Command.ReturnResults();
 
 			// commands that are left in the array during a tick need to be deleted
 			if(Command.bAutoDelete)
@@ -1024,15 +1011,6 @@ void FAmethystGitSourceControlProvider::Tick()
 
 			// only do one command per tick loop, as we dont want concurrent modification
 			// of the command queue (which can happen in the completion delegate)
-			break;
-		}
-		else if (Command.bCancelled)
-		{
-			// If this was a synchronous command, set it free so that it will be deleted automatically
-			// when its (still running) thread finally finishes
-			Command.bAutoDelete = true;
-
-			Command.ReturnResults();
 			break;
 		}
 	}
@@ -1078,14 +1056,6 @@ ECommandResult::Type FAmethystGitSourceControlProvider::ExecuteSynchronousComman
 {
 	ECommandResult::Type Result = ECommandResult::Failed;
 
-	struct Local
-	{
-		static void CancelCommand(FAmethystGitSourceControlCommand* InControlCommand)
-		{
-			InControlCommand->Cancel();
-		}
-	};
-
 	FText TaskText = Task;
 	// Display the progress dialog
 	if (bSuppressResponseMsg)
@@ -1097,15 +1067,21 @@ ECommandResult::Type FAmethystGitSourceControlProvider::ExecuteSynchronousComman
 
 	// Display the progress dialog if a string was provided
 	{
-		// TODO: support cancellation?
-		//FScopedSourceControlProgress Progress(TaskText, FSimpleDelegate::CreateStatic(&Local::CancelCommand, &InCommand));
-		FScopedSourceControlProgress Progress(TaskText);
+		FSimpleDelegate OnCancel;
+		if (InCommand.CanCancel())
+		{
+			OnCancel = FSimpleDelegate::CreateLambda([this, Operation = InCommand.Operation]()
+			{
+				CancelOperation(Operation);
+			});
+		}
+		FScopedSourceControlProgress Progress(TaskText, OnCancel);
 
 		// Issue the command asynchronously...
 		IssueCommand( InCommand );
 
 		// ... then wait for its completion (thus making it synchronous)
-		while (!InCommand.IsCanceled() && CommandQueue.Contains(&InCommand))
+		while (CommandQueue.Contains(&InCommand))
 		{
 			// Tick the command queue and update progress.
 			Tick();
@@ -1120,11 +1096,11 @@ ECommandResult::Type FAmethystGitSourceControlProvider::ExecuteSynchronousComman
 			FPlatformProcess::Sleep(0.01f);
 		}
 
-		if (InCommand.bCancelled)
+		if (InCommand.IsCanceled())
 		{
 			Result = ECommandResult::Cancelled;
 		}
-		if (InCommand.bCommandSuccessful)
+		else if (InCommand.bCommandSuccessful)
 		{
 			Result = ECommandResult::Succeeded;
 		}
@@ -1178,12 +1154,18 @@ ECommandResult::Type FAmethystGitSourceControlProvider::IssueCommand(FAmethystGi
 
 		InCommand.bCommandSuccessful = InCommand.DoWork();
 
-		if (InCommand.bWorkerExecuted)
+		if (!InCommand.IsCanceled())
 		{
-			InCommand.Worker->UpdateStates();
+			if (InCommand.ChangelistSnapshot)
+			{
+				InCommand.ChangelistSnapshot();
+			}
+			if (InCommand.bWorkerExecuted)
+			{
+				InCommand.Worker->UpdateStates();
+			}
+			OutputCommandMessages(InCommand);
 		}
-
-		OutputCommandMessages(InCommand);
 
 		// Callback now if present. When asynchronous, this callback gets called from Tick().
 		return InCommand.ReturnResults();

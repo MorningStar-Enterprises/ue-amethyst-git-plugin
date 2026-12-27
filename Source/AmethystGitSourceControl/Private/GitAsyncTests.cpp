@@ -36,6 +36,8 @@ bool FAmethystFilteredSelectionTest::RunTest(const FString& Parameters)
 	Filtered.bPrepareFiles = true;
 	AddExpectedError(TEXT("Can't find directory path for file"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestTrue(TEXT("Filtered selection succeeds"), Filtered.DoWork());
+	Filtered.Cancel();
+	TestFalse(TEXT("Late cancellation cannot replace a successful result"), Filtered.IsCanceled());
 	TestTrue(TEXT("Selection emptied"), Filtered.Files.IsEmpty());
 	TestFalse(TEXT("No worker state to publish"), Filtered.bWorkerExecuted);
 	TestEqual(TEXT("Never widen a filtered selection"), Worker->Calls, 0);

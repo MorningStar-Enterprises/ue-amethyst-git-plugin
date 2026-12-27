@@ -67,6 +67,16 @@ public:
 	/** Attempt to cancel the operation */
 	void Cancel();
 
+	/** Only status (including history) and changelist queries can be cancelled. */
+	bool CanCancel() const;
+
+	/** The innermost cancellable command on this worker thread, never a global process handle. */
+	static FAmethystGitSourceControlCommand* GetActiveQuery();
+	static bool IsQueryCanceled();
+
+	/** Hold the snapshot until completion wins the race against cancellation. */
+	TUniqueFunction<void()> ChangelistSnapshot;
+
 	/** Is the operation canceled? */
 	bool IsCanceled() const;
 
@@ -98,9 +108,12 @@ public:
 	/**If true, this command has been processed by the revision control thread*/
 	TAtomic<bool> bExecuteProcessed;
 
-	/**If true, this command has been cancelled*/
-	volatile int32 bCancelled;
+private:
+	enum class EQueryState : uint8 { Protected, Running, Cancelled, Finished };
+	TAtomic<EQueryState> QueryState{EQueryState::Protected};
+	bool ExecuteWorker();
 
+public:
 	/**If true, the revision control command succeeded*/
 	bool bCommandSuccessful;
 

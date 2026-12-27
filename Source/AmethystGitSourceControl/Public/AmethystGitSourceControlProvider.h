@@ -333,6 +333,7 @@ private:
 		
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAmethystShutdownTest;
+	friend class FAmethystQueryCancelTest;
 	friend class FAmethystEarlyCloseTest;
 	friend class FAmethystFetchPolicyTest;
 #endif

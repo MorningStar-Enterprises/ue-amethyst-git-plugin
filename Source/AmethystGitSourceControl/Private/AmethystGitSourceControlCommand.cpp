@@ -14,11 +14,16 @@ FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(const TShared
 	, Worker(InWorker)
 	, OperationCompleteDelegate(InOperationCompleteDelegate)
 	, bExecuteProcessed(false)
-	, bCancelled(0)
 	, bCommandSuccessful(false)
 	, bAutoDelete(true)
 	, Concurrency(EConcurrency::Synchronous)
 {
+	const FName Name = Operation->GetName();
+	if (Name == "UpdateStatus" || Name == "UpdateChangelistsStatus")
+	{
+		QueryState.Store(EQueryState::Running);
+	}
+
 	// cache the providers settings here
 	const FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
 	const FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
@@ -34,11 +39,47 @@ void FAmethystGitSourceControlCommand::UpdateRepositoryRootIfSubmodule(TArray<FS
 	PathToGitRoot = PathToRepositoryRoot;
 }
 
+static thread_local FAmethystGitSourceControlCommand* ActiveGitQuery = nullptr;
+
+FAmethystGitSourceControlCommand* FAmethystGitSourceControlCommand::GetActiveQuery()
+{
+	return ActiveGitQuery;
+}
+
+bool FAmethystGitSourceControlCommand::IsQueryCanceled()
+{
+	return ActiveGitQuery && ActiveGitQuery->IsCanceled();
+}
+
 bool FAmethystGitSourceControlCommand::DoWork()
+{
+	bool bResult = false;
+	{
+		TGuardValue<FAmethystGitSourceControlCommand*> Scope(ActiveGitQuery, CanCancel() ? this : nullptr);
+		bResult = !IsCanceled() && ExecuteWorker();
+	}
+
+	EQueryState Expected = EQueryState::Running;
+	QueryState.CompareExchange(Expected, EQueryState::Finished);
+	bResult &= !IsCanceled();
+	bCommandSuccessful = bResult;
+	bExecuteProcessed.Store(true);
+	return bResult;
+}
+
+bool FAmethystGitSourceControlCommand::ExecuteWorker()
 {
 	bool bStaged = true;
 	for (const TSharedFuture<bool>& Save : PendingStaging)
 	{
+		// A cancelled reader must leave the independent index writer running.
+		while (CanCancel() && !Save.WaitFor(FTimespan::FromMilliseconds(10)))
+		{
+		}
+		if (IsCanceled())
+		{
+			return false;
+		}
 		bStaged &= Save.Get();
 	}
 	bool bResult = false;
@@ -54,20 +95,18 @@ bool FAmethystGitSourceControlCommand::DoWork()
 		{
 			UpdateRepositoryRootIfSubmodule(Files);
 		}
-		if (!bExplicitSelection || !Files.IsEmpty())
+		if (!IsCanceled() && (!bExplicitSelection || !Files.IsEmpty()))
 		{
 			bWorkerExecuted = true;
 			bResult = Worker->Execute(*this);
 		}
 	}
-	bCommandSuccessful = bResult;
-	bExecuteProcessed.Store(true);
-
 	return bResult;
 }
 
 void FAmethystGitSourceControlCommand::Abandon()
 {
+	Cancel();
 	bExecuteProcessed.Store(true);
 }
 
@@ -79,16 +118,28 @@ void FAmethystGitSourceControlCommand::DoThreadedWork()
 
 void FAmethystGitSourceControlCommand::Cancel()
 {
-	FPlatformAtomics::InterlockedExchange(&bCancelled, 1);
+	EQueryState Expected = EQueryState::Running;
+	QueryState.CompareExchange(Expected, EQueryState::Cancelled);
+}
+
+bool FAmethystGitSourceControlCommand::CanCancel() const
+{
+	return QueryState.Load() == EQueryState::Running;
 }
 
 bool FAmethystGitSourceControlCommand::IsCanceled() const
 {
-	return bCancelled != 0;
+	return QueryState.Load() == EQueryState::Cancelled;
 }
 
 ECommandResult::Type FAmethystGitSourceControlCommand::ReturnResults()
 {
+	if (IsCanceled())
+	{
+		OperationCompleteDelegate.ExecuteIfBound(Operation, ECommandResult::Cancelled);
+		return ECommandResult::Cancelled;
+	}
+
 	// Save any messages that have accumulated
 	for (const auto& String : ResultInfo.InfoMessages)
 	{
@@ -100,7 +151,7 @@ ECommandResult::Type FAmethystGitSourceControlCommand::ReturnResults()
 	}
 
 	// run the completion delegate if we have one bound
-	ECommandResult::Type Result = bCancelled ? ECommandResult::Cancelled : (bCommandSuccessful ? ECommandResult::Succeeded : ECommandResult::Failed);
+	ECommandResult::Type Result = bCommandSuccessful ? ECommandResult::Succeeded : ECommandResult::Failed;
 	OperationCompleteDelegate.ExecuteIfBound(Operation, Result);
 
 	return Result;

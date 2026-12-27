@@ -796,13 +796,17 @@ bool FGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& InCommand
 		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
 		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
 		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
-		if (InCommand.bCommandSuccessful)
+		if (InCommand.bCommandSuccessful && !InCommand.IsCanceled())
 		{
 			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
 			if (Operation->ShouldUpdateHistory())
 			{
 				for (const auto& State : UpdatedStates)
 				{
+					if (InCommand.IsCanceled())
+					{
+						return false;
+					}
 					const FString& File = State.Key;
 					TAmethystGitSourceControlHistory History;
 
@@ -822,12 +826,16 @@ bool FGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& InCommand
 		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
 		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, ProjectDirs, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
 		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
-		if (InCommand.bCommandSuccessful)
+		if (InCommand.bCommandSuccessful && !InCommand.IsCanceled())
 		{
 			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
 		}
 	}
 
+	if (InCommand.IsCanceled())
+	{
+		return false;
+	}
 	AmethystGitSourceControlUtils::GetCommitInfo(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.CommitId, InCommand.CommitSummary);
 
 	// don't use the ShouldUpdateModifiedState() hint here as it is specific to Perforce: the above normal Git status has already told us this information (like Git and Mercurial)

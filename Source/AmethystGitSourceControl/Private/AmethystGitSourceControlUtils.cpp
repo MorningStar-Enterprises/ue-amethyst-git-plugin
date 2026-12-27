@@ -111,6 +111,10 @@ namespace AmethystGitSourceControlUtils
 
 		for (auto& FilePath : AbsoluteFilePaths)
 		{
+			if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+			{
+				return Ret;
+			}
 			FString TestPath = FilePath;
 			while (!FPaths::IsSamePath(TestPath, PathToRepositoryRoot))
 			{
@@ -800,6 +804,10 @@ bool RunCommand(const FString& InCommand, const FString& InPathToGitBinary, cons
 		int32 FileCount = 0;
 		while (FileCount < InFiles.Num())
 		{
+			if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+			{
+				return false;
+			}
 			TArray<FString> FilesInBatch;
 			for (int32 FileIndex = 0; FileCount < InFiles.Num() && FileIndex < AmethystGitSourceControlConstants::MaxFilesPerBatch; FileIndex++, FileCount++)
 			{
@@ -1435,6 +1443,10 @@ static void ParseFileStatusResult(const FString& InPathToGitBinary, const FStrin
 	// Iterate on all files explicitly listed in the command
 	for (const auto& File : InFiles)
 	{
+		if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			return;
+		}
 		FAmethystGitSourceControlState FileState(File);
 		FileState.State.FileState = EFileState::Unset;
 		FileState.State.TreeState = ETreeState::Unset;
@@ -1622,6 +1634,10 @@ void CheckRemote(const FString& InPathToGitBinary, const FString& InRepositoryRo
 	TArray<FString> ParametersLog{TEXT("--pretty="), TEXT("--name-only"), TEXT(""), TEXT("--")};
 	for (auto& Branch : BranchesToDiff)
 	{
+		if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			return;
+		}
 		bool bCurrentBranch;
 		if (bDiffAgainstRemoteCurrent && Branch.Equals(CurrentBranchName))
 		{
@@ -1718,6 +1734,10 @@ bool GetAllLocks(const FString& InRepositoryRoot, const FString& GitBinaryFallba
 		TArray<FString> Results;
 		bResult = RunLFSCommand(TEXT("locks"), InRepositoryRoot, GitBinaryFallback, FAmethystGitSourceControlModule::GetEmptyStringArray(), FAmethystGitSourceControlModule::GetEmptyStringArray(),
 								Results, OutErrorMessages);
+		if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			return false;
+		}
 		if (bResult)
 		{
 			for (const FString& Result : Results)
@@ -1878,6 +1898,10 @@ bool UpdateChangelistStateByCommand()
 bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const bool InUsingLfsLocking, const TArray<FString>& InFiles,
 					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists)
 {
+	if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+	{
+		return false;
+	}
 	TArray<FString> StatusFiles = InFiles;
 	const FString StatusRepositoryRoot = ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
 	if (InFiles.Num() > 0 && StatusFiles.Num() == 0)
@@ -1918,6 +1942,10 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 	}
 #endif
 
+	if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+	{
+		return false;
+	}
 	CheckRemote(InPathToGitBinary, StatusRepositoryRoot, RepoFiles, OutErrorMessages, OutStates);
 
 	return bResult;
@@ -2223,6 +2251,10 @@ bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepository
 	}
 	for (auto& Revision : OutHistory)
 	{
+		if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			return false;
+		}
 		// Get file (blob) sha1 id and size
 		TArray<FString> Results;
 		TArray<FString> Parameters;
