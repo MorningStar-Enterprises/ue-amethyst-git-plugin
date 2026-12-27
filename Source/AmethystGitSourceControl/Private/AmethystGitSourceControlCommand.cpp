@@ -13,7 +13,7 @@ FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(const TShared
 	: Operation(InOperation)
 	, Worker(InWorker)
 	, OperationCompleteDelegate(InOperationCompleteDelegate)
-	, bExecuteProcessed(0)
+	, bExecuteProcessed(false)
 	, bCancelled(0)
 	, bCommandSuccessful(false)
 	, bAutoDelete(true)
@@ -36,15 +36,16 @@ void FAmethystGitSourceControlCommand::UpdateRepositoryRootIfSubmodule(TArray<FS
 
 bool FAmethystGitSourceControlCommand::DoWork()
 {
-	bCommandSuccessful = Worker->Execute(*this);
-	FPlatformAtomics::InterlockedExchange(&bExecuteProcessed, 1);
+	const bool bResult = Worker->Execute(*this);
+	bCommandSuccessful = bResult;
+	bExecuteProcessed.Store(true);
 
-	return bCommandSuccessful;
+	return bResult;
 }
 
 void FAmethystGitSourceControlCommand::Abandon()
 {
-	FPlatformAtomics::InterlockedExchange(&bExecuteProcessed, 1);
+	bExecuteProcessed.Store(true);
 }
 
 void FAmethystGitSourceControlCommand::DoThreadedWork()

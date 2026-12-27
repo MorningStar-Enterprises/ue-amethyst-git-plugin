@@ -14,7 +14,8 @@
 #include "AmethystGitSourceControlModule.h"
 #include "AmethystGitSourceControlUtils.h"
 #include "SAmethystGitSourceControlSettings.h"
-#include "AmethystGitSourceControlRunner.h"
+#include "AmethystGitSourceControlOperations.h"
+#include "Misc/CoreDelegates.h"
 #include "AmethystGitSourceControlChangelistState.h"
 #include "Logging/MessageLog.h"
 #include "ScopedSourceControlProgress.h"
@@ -42,6 +43,15 @@ static FName ProviderName("AmethystGitSourceControl");
 
 void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 {
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+	bClosing = false;
+	if (!PreExitHandle.IsValid())
+	{
+		PreExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FAmethystGitSourceControlProvider::Close);
+	}
 	// Init() is called multiple times at startup: do not check git each time
 	if(!bGitAvailable)
 	{
@@ -55,11 +65,16 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 	}
 
 #if ENGINE_MAJOR_VERSION == 5
-	UPackage::PackageSavedWithContextEvent.AddStatic(&AmethystGitSourceControlUtils::UpdateFileStagingOnSaved);
+	if (!SavedHandle.IsValid())
+	{
+		SavedHandle = UPackage::PackageSavedWithContextEvent.AddStatic(&AmethystGitSourceControlUtils::UpdateFileStagingOnSaved);
+	}
 #endif
-	
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	AssetRegistryModule.Get().OnAssetRenamed().AddStatic(&AmethystGitSourceControlUtils::UpdateStateOnAssetRename);
+	if (!RenamedHandle.IsValid())
+	{
+		FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		RenamedHandle = Registry.Get().OnAssetRenamed().AddStatic(&AmethystGitSourceControlUtils::UpdateStateOnAssetRename);
+	}
 
 	// bForceConnection: not used anymore
 }
@@ -99,7 +114,15 @@ void FAmethystGitSourceControlProvider::UpdateSettings()
 
 void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 {
-	AmethystGitSourceControlMenu.Register();
+	if (bClosing || Initialization.IsValid() || IsEngineExitRequested())
+	{
+		return;
+	}
+	if (!bMenuRegistered && !IsRunningCommandlet())
+	{
+		AmethystGitSourceControlMenu.Register();
+		bMenuRegistered = true;
+	}
 
 	// Make sure our settings our up to date
 	UpdateSettings();
@@ -122,19 +145,11 @@ void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 		return;
 	}
 
-	TUniqueFunction<void()> InitFunc = [this]()
+	auto InitFunc = [this]() -> TUniqueFunction<void()>
 	{
-		if (!IsInGameThread())
+		if (bClosing || IsEngineExitRequested())
 		{
-			// Wait until the module interface is valid
-			do
-			{
-				if (FModuleManager::Get().IsModuleLoaded("AmethystGitSourceControl"))
-				{
-					break;
-				}
-				FPlatformProcess::Sleep(0.01f);
-			} while (true);
+			return {};
 		}
 
 		// Get user name & email (of the repository, else from the global Git config)
@@ -183,50 +198,35 @@ void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 		};
 		if (ConditionalRepoInit())
 		{
-			TUniqueFunction<void()> SuccessFunc = [States, this]()
+			return [States = MoveTemp(States), this]() mutable
 			{
 				TMap<const FString, FGitState> Results;
 				if (AmethystGitSourceControlUtils::CollectNewStates(States, Results))
 				{
 					AmethystGitSourceControlUtils::UpdateCachedStates(Results);
 				}
-				Runner = new FAmethystGitSourceControlRunner();
+				NextFetchTime = FPlatformTime::Seconds() + 30.0;
 				bGitRepositoryFound = true;
 			};
-			if (FApp::IsUnattended() || IsRunningCommandlet())
-			{
-				SuccessFunc();
-			}
-			else
-			{
-				AsyncTask(ENamedThreads::GameThread, MoveTemp(SuccessFunc));
-			}
 		}
-		else
+		return [this]()
 		{
-			TUniqueFunction<void()> ErrorFunc = [States, this]()
-			{
-				UE_LOG(LogSourceControl, Error, TEXT("Failed to update repo on initialization."));
-				bGitRepositoryFound = false;
-			};
-			if (FApp::IsUnattended() || IsRunningCommandlet())
-			{
-				ErrorFunc();
-			}
-			else
-			{
-				AsyncTask(ENamedThreads::GameThread, MoveTemp(ErrorFunc));
-			}
-		}
+			UE_LOG(LogSourceControl, Error, TEXT("Failed to update repo on initialization."));
+			bGitRepositoryFound = false;
+		};
 	};
 
 	if (FApp::IsUnattended() || IsRunningCommandlet())
 	{
-		InitFunc();
+		if (TUniqueFunction<void()> Complete = InitFunc())
+		{
+			Complete();
+		}
 	}
 	else
 	{
-		AsyncTask(ENamedThreads::AnyHiPriThreadNormalTask, MoveTemp(InitFunc));
+		// Only Tick may apply the result. Close joins the work and discards late results.
+		Initialization = Async(EAsyncExecution::ThreadPool, MoveTemp(InitFunc));
 	}
 }
 
@@ -252,20 +252,65 @@ int32 FAmethystGitSourceControlProvider::GetNumLastErrors() const
 
 void FAmethystGitSourceControlProvider::Close()
 {
+	if (bClosing.Exchange(true))
+	{
+		return;
+	}
+	FCoreDelegates::OnEnginePreExit.Remove(PreExitHandle);
+	PreExitHandle.Reset();
+#if ENGINE_MAJOR_VERSION == 5
+	UPackage::PackageSavedWithContextEvent.Remove(SavedHandle);
+	SavedHandle.Reset();
+#endif
+	if (FAssetRegistryModule* Registry = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+	{
+		if (IAssetRegistry* Assets = Registry->TryGet())
+		{
+			Assets->OnAssetRenamed().Remove(RenamedHandle);
+		}
+	}
+	RenamedHandle.Reset();
+
+	if (Initialization.IsValid())
+	{
+		Initialization.Wait();
+		Initialization.Reset();
+	}
+
+	// Pull can wait for package work on this thread. Service only our own requests
+	// while the workers finish, without dispatching editor callbacks during teardown.
+	for (FAmethystGitSourceControlCommand* Command : CommandQueue)
+	{
+		if (GThreadPool && GThreadPool->RetractQueuedWork(Command))
+		{
+			Command->Abandon();
+		}
+		while (!Command->bExecuteProcessed.Load())
+		{
+			ProcessPackageTasks();
+			FPlatformProcess::Sleep(0.001f);
+		}
+		if (Command->bAutoDelete)
+		{
+			delete Command;
+		}
+	}
+	CommandQueue.Reset();
+	NextFetchTime = 0.0;
 	// clear the cache
 	StateCache.Empty();
+	ChangelistsStateCache.Empty();
 	// Remove all extensions to the "Revision Control" menu in the Editor Toolbar
-	AmethystGitSourceControlMenu.Unregister();
+	if (bMenuRegistered)
+	{
+		AmethystGitSourceControlMenu.Unregister();
+		bMenuRegistered = false;
+	}
 
 	bGitAvailable = false;
 	bGitRepositoryFound = false;
 	UserName.Empty();
 	UserEmail.Empty();
-	if (Runner)
-	{
-		delete Runner;
-		Runner = nullptr;
-	}
 }
 
 TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> FAmethystGitSourceControlProvider::GetStateInternal(const FString& Filename)
@@ -456,7 +501,7 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceControlOperationRef& InOperation, FSourceControlChangelistPtr InChangelist, const TArray<FString>& InFiles, EConcurrency::Type InConcurrency, const FSourceControlOperationComplete& InOperationCompleteDelegate )
 #endif
 {
-	if(!IsEnabled() && !(InOperation->GetName() == "Connect")) // Only Connect operation allowed while not Enabled (Repository found)
+	if (bClosing || IsEngineExitRequested() || (!IsEnabled() && InOperation->GetName() != "Connect")) // Only Connect operation allowed while not Enabled (Repository found)
 	{
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
@@ -689,8 +734,66 @@ void FAmethystGitSourceControlProvider::UpdateRepositoryStatus(const class FAmet
 	}
 }
 
+void FAmethystGitSourceControlProvider::RunPackageTask(TUniqueFunction<void()> Task)
+{
+	if (IsInGameThread())
+	{
+		Task();
+		return;
+	}
+	TPromise<void> Done;
+	TFuture<void> Finished = Done.GetFuture();
+	PackageTasks.Enqueue([Work = MoveTemp(Task), Signal = MoveTemp(Done)]() mutable
+	{
+		Work();
+		Signal.SetValue();
+	});
+	Finished.Wait();
+}
+
+void FAmethystGitSourceControlProvider::ProcessPackageTasks()
+{
+	check(IsInGameThread());
+	TUniqueFunction<void()> Task;
+	while (PackageTasks.Dequeue(Task))
+	{
+		Task();
+	}
+}
+
+bool FAmethystGitSourceControlProvider::CanAutoFetch(double Now, bool bCommandlet, bool bUnattended) const
+{
+	return !bClosing && !bCommandlet && !bUnattended && !IsEngineExitRequested() && bGitRepositoryFound
+		&& NextFetchTime > 0.0 && Now >= NextFetchTime && CommandQueue.IsEmpty() && !Initialization.IsValid();
+}
+
 void FAmethystGitSourceControlProvider::Tick()
 {
+	if (bClosing)
+	{
+		return;
+	}
+	ProcessPackageTasks();
+	if (Initialization.IsValid() && Initialization.IsReady())
+	{
+		TUniqueFunction<void()> Complete = Initialization.Consume();
+		if (Complete && !IsEngineExitRequested())
+		{
+			Complete();
+		}
+	}
+
+	// Use the provider's game-thread tick instead of a dedicated polling thread.
+	// The fetch itself stays asynchronous. Never overlap it with another command.
+	const double Now = FPlatformTime::Seconds();
+	if (CanAutoFetch(Now, IsRunningCommandlet(), FApp::IsUnattended()))
+	{
+		NextFetchTime = Now + 30.0;
+		TSharedRef<FGitFetch, ESPMode::ThreadSafe> Fetch = ISourceControlOperation::Create<FGitFetch>();
+		Fetch->bUpdateStatus = true;
+		Execute(Fetch, FSourceControlChangelistPtr(), FAmethystGitSourceControlModule::GetEmptyStringArray(), EConcurrency::Asynchronous);
+	}
+
 #if ENGINE_MAJOR_VERSION < 5
 	bool bStatesUpdated = false;
 #else
@@ -705,7 +808,7 @@ void FAmethystGitSourceControlProvider::Tick()
 	{
 		FAmethystGitSourceControlCommand& Command = *CommandQueue[CommandIndex];
 
-		if (Command.bExecuteProcessed)
+		if (Command.bExecuteProcessed.Load())
 		{
 			// Remove command from the queue
 			CommandQueue.RemoveAt(CommandIndex);

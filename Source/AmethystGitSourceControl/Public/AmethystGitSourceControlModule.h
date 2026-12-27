@@ -121,14 +121,8 @@ public:
 
 	static inline FAmethystGitSourceControlModule* GetThreadSafe()
 	{
-		IModuleInterface* ModulePtr = FModuleManager::Get().GetModule("AmethystGitSourceControl");
-		if (!ModulePtr)
-		{
-			// Main thread should never have this unloaded.
-			check(!IsInGameThread());
-			return nullptr;
-		}
-		return static_cast<FAmethystGitSourceControlModule*>(ModulePtr);
+		// Queued work can reach either thread after the module has been unregistered.
+		return FModuleManager::GetModulePtr<FAmethystGitSourceControlModule>(TEXT("AmethystGitSourceControl"));
 	}
 
 	/** Set list of error messages that occurred after last git command */

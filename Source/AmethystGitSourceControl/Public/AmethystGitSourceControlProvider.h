@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "Async/Future.h"
+#include "Containers/Queue.h"
 #include "AmethystGitSourceControlChangelist.h"
 #include "ISourceControlProvider.h"
 #include "IAmethystGitSourceControlWorker.h"
@@ -126,10 +128,13 @@ public:
 	 */
 	void CheckRepositoryStatus();
 
+	/** Execute a package operation on the game thread before the calling worker continues. */
+	void RunPackageTask(TUniqueFunction<void()> Task);
+
 	/** Is git binary found and working. */
 	inline bool IsGitAvailable() const
 	{
-		return bGitAvailable;
+		return !bClosing && bGitAvailable;
 	}
 
 	/** Git version for feature checking */
@@ -319,5 +324,19 @@ private:
 	/** Array of branch name patterns for status queries */
 	TArray<FString> StatusBranchNamePatternsInternal;
 		
-	class FAmethystGitSourceControlRunner* Runner = nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FAmethystShutdownTest;
+	friend class FAmethystEarlyCloseTest;
+	friend class FAmethystFetchPolicyTest;
+#endif
+	bool CanAutoFetch(double Now, bool bCommandlet, bool bUnattended) const;
+	bool bMenuRegistered = false;
+	void ProcessPackageTasks();
+	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> PackageTasks;
+	TFuture<TUniqueFunction<void()>> Initialization;
+	TAtomic<bool> bClosing{false};
+	double NextFetchTime = 0.0;
+	FDelegateHandle PreExitHandle;
+	FDelegateHandle SavedHandle;
+	FDelegateHandle RenamedHandle;
 };

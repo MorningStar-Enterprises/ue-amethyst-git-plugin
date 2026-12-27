@@ -1730,18 +1730,12 @@ FString GetFullPathFromGitStatus(const FString& Result, const FString& InReposit
 #if ENGINE_MAJOR_VERSION == 5
 bool UpdateChangelistStateByCommand()
 {
-	// TODO: This is a temporary solution.
-	FModuleManager &ModuleManager = FModuleManager::Get();
-	FName GitModuleName = "AmethystGitSourceControl";
-
-	if (!ModuleManager.IsModuleLoaded(GitModuleName))
+	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+	if (!Module)
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("AmethystGitSourceControl module is not loaded."));
 		return false;
 	}
-	
-	FAmethystGitSourceControlModule& AmethystGitSourceControl = FModuleManager::GetModuleChecked<FAmethystGitSourceControlModule>("AmethystGitSourceControl");
-	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
+	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
 	if (!Provider.IsGitAvailable())
 	{
 		return false;
@@ -1838,8 +1832,12 @@ void UpdateFileStagingOnSaved(const FString& Filename, UPackage* Pkg, FObjectPos
 bool UpdateFileStagingOnSavedInternal(const FString& Filename)
 {
 	bool bResult = false;
-	FAmethystGitSourceControlModule& AmethystGitSourceControl = FModuleManager::GetModuleChecked<FAmethystGitSourceControlModule>("AmethystGitSourceControl");
-	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
+	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+	if (!Module)
+	{
+		return false;
+	}
+	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
 	if (!Provider.IsGitAvailable())
 	{
 		return bResult;
@@ -1866,8 +1864,12 @@ bool UpdateFileStagingOnSavedInternal(const FString& Filename)
 	
 void UpdateStateOnAssetRename(const FAssetData& InAssetData, const FString& InOldName)
 {
-	FAmethystGitSourceControlModule& AmethystGitSourceControl = FModuleManager::GetModuleChecked<FAmethystGitSourceControlModule>("AmethystGitSourceControl");
-	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl.GetProvider();
+	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+	if (!Module)
+	{
+		return;
+	}
+	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
 	if (!Provider.IsGitAvailable())
 	{
 		return ;
@@ -2526,7 +2528,13 @@ TArray<FString> CollectPullFiles(const TArray<FString>& RequestedFiles, const TA
 bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToRepositoryRoot, const TArray<FString>& InFiles, TArray<FString>& OutFiles,
 				TArray<FString>& OutResults, TArray<FString>& OutErrorMessages)
 {
-	if (FAmethystGitSourceControlModule::Get().GetProvider().bPendingRestart)
+	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+	if (!Module)
+	{
+		return false;
+	}
+	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
+	if (Provider.bPendingRestart)
 	{
 		FText PullFailMessage(LOCTEXT("Git_NeedBinariesUpdate_Msg", "Refused to Git Pull because your editor binaries are out of date.\n\n"
 																	"Without a binaries update, new assets can become corrupted or cause crashes due to format "
@@ -2580,10 +2588,10 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 	TArray<TWeakObjectPtr<UPackage>> PackagesToReload;
 	if (bShouldReload)
 	{
-		const auto PackagesToReloadResult = Async(EAsyncExecution::TaskGraphMainThread, [=] {
-			return UnlinkPackages(Files);
+		Provider.RunPackageTask([&Files, &PackagesToReload]()
+		{
+			PackagesToReload = UnlinkPackages(Files);
 		});
-		PackagesToReload = PackagesToReloadResult.Get();
 	}
 
 	// Reset HEAD and index to remote
@@ -2593,10 +2601,10 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 
 	if (bShouldReload)
 	{
-		const auto ReloadPackagesResult = Async(EAsyncExecution::TaskGraphMainThread, [=] {
+		Provider.RunPackageTask([&PackagesToReload]()
+		{
 			ReloadPackages(PackagesToReload);
 		});
-		ReloadPackagesResult.Wait();
 	}
 
 	return bSuccess;

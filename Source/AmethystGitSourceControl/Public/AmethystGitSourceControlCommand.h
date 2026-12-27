@@ -95,7 +95,7 @@ public:
 	FSourceControlOperationComplete OperationCompleteDelegate;
 
 	/**If true, this command has been processed by the revision control thread*/
-	volatile int32 bExecuteProcessed;
+	TAtomic<bool> bExecuteProcessed;
 
 	/**If true, this command has been cancelled*/
 	volatile int32 bCancelled;
