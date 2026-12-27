@@ -4,6 +4,7 @@
 // or copy at http://opensource.org/licenses/MIT)
 
 #include "AmethystGitSourceControlUtils.h"
+#include "GitProcess.h"
 
 #include "GitMessageLog.h"
 #include "AmethystGitSourceControlCommand.h"
@@ -245,7 +246,10 @@ bool RunCommandInternalRaw(const FString& InCommand, const FString& InPathToGitB
 	}
 #endif
 
-	FPlatformProcess::ExecProcess(*PathToGitOrEnvBinary, *FullCommand, &ReturnCode, &OutResults, &OutErrors);
+	if (!AmethystGitProcess::RunText(PathToGitOrEnvBinary, FullCommand, InCommand, ReturnCode, OutResults, OutErrors))
+	{
+		return false;
+	}
 
 #if UE_BUILD_DEBUG
 	// TODO: add a setting to easily enable Verbose logging
@@ -2002,20 +2006,6 @@ bool ReadRevisionBytes(const FString& InPathToGitBinary, const FString& InReposi
 
 	FullCommand += TEXT("\"") + InParameter + TEXT("\"");
 
-	const bool bLaunchDetached = false;
-	const bool bLaunchHidden = true;
-	const bool bLaunchReallyHidden = bLaunchHidden;
-
-	void* PipeRead = nullptr;
-	void* PipeWrite = nullptr;
-
-	if (!FPlatformProcess::CreatePipe(PipeRead, PipeWrite))
-	{
-		return false;
-	}
-
-	UE_LOG(LogSourceControl, Log, TEXT("RunDumpToFile: 'git %s'"), *FullCommand);
-
     FString PathToGitOrEnvBinary = InPathToGitBinary;
     #if PLATFORM_MAC
         // The Cocoa application does not inherit shell environment variables, so add the path expected to have git-lfs to PATH
@@ -2041,59 +2031,15 @@ bool ReadRevisionBytes(const FString& InPathToGitBinary, const FString& InReposi
         }
     #endif
 
-	// Keep filter diagnostics off the binary stream. Binary chunks may legitimately
-	// start with 'D' and end with a newline, just like Git LFS progress messages.
-	void* ErrorRead = nullptr;
-	void* ErrorWrite = nullptr;
-	if (!FPlatformProcess::CreatePipe(ErrorRead, ErrorWrite))
+	FString Diagnostics;
+	if (!AmethystGitProcess::Run(PathToGitOrEnvBinary, FullCommand, TEXT("cat-file --filters"), ReturnCode,
+		OutBytes, Diagnostics, InRepositoryRoot.IsEmpty() ? nullptr : *InRepositoryRoot) || ReturnCode != 0)
 	{
-		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+		OutBytes.Reset();
+		UE_LOG(LogSourceControl, Error, TEXT("DumpToFile: ReturnCode=%d: %s"), ReturnCode, *Diagnostics);
 		return false;
 	}
-	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*PathToGitOrEnvBinary, *FullCommand,
-		bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, *InRepositoryRoot, PipeWrite, nullptr, ErrorWrite);
-	if (ProcessHandle.IsValid())
-	{
-		TArray<uint8> BinaryFileContent;
-		FString Diagnostics;
-		bool bRunning;
-		bool bRead;
-		do
-		{
-			bRunning = FPlatformProcess::IsProcRunning(ProcessHandle);
-			TArray<uint8> Data;
-			FPlatformProcess::ReadPipeToArray(PipeRead, Data);
-			const FString Error = FPlatformProcess::ReadPipe(ErrorRead);
-			bRead = !Data.IsEmpty() || !Error.IsEmpty();
-			BinaryFileContent.Append(Data);
-			Diagnostics += Error;
-			if (bRunning && !bRead)
-			{
-				FPlatformProcess::Sleep(0.001f);
-			}
-		} while (bRunning || bRead);
-
-		FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode);
-		if (ReturnCode == 0)
-		{
-			OutBytes = MoveTemp(BinaryFileContent);
-		}
-		else
-		{
-			UE_LOG(LogSourceControl, Error, TEXT("DumpToFile: ReturnCode=%d %s"), ReturnCode, *Diagnostics);
-		}
-
-		FPlatformProcess::CloseProc(ProcessHandle);
-	}
-	else
-	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to launch 'git cat-file'"));
-	}
-
-	FPlatformProcess::ClosePipe(ErrorRead, ErrorWrite);
-	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
-
-	return (ReturnCode == 0);
+	return true;
 }
 
 /**

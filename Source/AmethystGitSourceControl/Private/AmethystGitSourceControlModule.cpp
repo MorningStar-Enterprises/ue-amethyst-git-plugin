@@ -4,6 +4,7 @@
 // or copy at http://opensource.org/licenses/MIT)
 
 #include "AmethystGitSourceControlModule.h"
+#include "GitProcess.h"
 
 #include "AssetToolsModule.h"
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
@@ -80,15 +81,13 @@ void FAmethystGitSourceControlModule::StartupModule()
 		}
 		int32 ReturnCode;
 		FString StdErr;
-		// Will fail (or block forever) over HTTPS if GCM is not set up
-		// If using SSH, will fail if user doesn't have SSH keys set up
-		const bool bLaunchedProcess = FPlatformProcess::ExecProcess(
-			TEXT("git"),
-			*FString::Format(TEXT("ls-remote --exit-code {0} {1}"), {RequiredRepositoryAccessURL, RequiredRepositoryAccessBranchName}),
-			&ReturnCode, nullptr, &StdErr);
-		if (!bLaunchedProcess)
+		FString StdOut;
+		const bool bCompleted = AmethystGitProcess::RunText(TEXT("git"),
+			FString::Format(TEXT("ls-remote --exit-code {0} {1}"), {RequiredRepositoryAccessURL, RequiredRepositoryAccessBranchName}),
+			TEXT("ls-remote"), ReturnCode, StdOut, StdErr);
+		if (!bCompleted)
 		{
-			UE_LOG(LogSourceControl, Fatal, TEXT("Could not launch git: %s"), *StdErr);
+			UE_LOG(LogSourceControl, Fatal, TEXT("Required repository access check failed: %s"), *StdErr);
 		}
 		else if (ReturnCode != 0)
 		{
