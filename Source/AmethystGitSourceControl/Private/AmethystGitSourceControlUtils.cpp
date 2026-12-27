@@ -1826,39 +1826,50 @@ bool UpdateChangelistStateByCommand()
 	{
 		return false;
 	}
-	TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> StagedChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
-	TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> WorkingChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
-	StagedChangelist->Files.RemoveAll([](const FSourceControlStateRef& InState){ return true; });
-	WorkingChangelist->Files.RemoveAll([](const FSourceControlStateRef& InState){ return true; });
-
+	const FString Root = Provider.GetPathToRepositoryRoot();
 	TArray<FString> Files;
 	Files.Add(TEXT("Content/"));
 	TArray<FString> Parameters;
 	Parameters.Add(TEXT("--porcelain"));
 	TArray<FString> Results;
 	TArray<FString> ErrorMsg;
-	const bool bResult = RunCommand(TEXT("-c core.quotePath=false --no-optional-locks status"), Provider.GetGitBinaryPath(), Provider.GetPathToRepositoryRoot(), Parameters, Files, Results, ErrorMsg);
-	for (const auto& Result : Results)
+	const bool bResult = RunCommand(TEXT("-c core.quotePath=false --no-optional-locks status"), Provider.GetGitBinaryPath(), Root, Parameters, Files, Results, ErrorMsg);
+	if (!bResult)
 	{
-		FString File = GetFullPathFromGitStatus(Result, Provider.GetPathToRepositoryRoot());
-		TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(File);
-		// Staged check
-		if (!TChar<TCHAR>::IsWhitespace(Result[0]))
-		{
-			WorkingChangelist->Files.Remove(State);
-			UpdateFileStagingOnSavedInternal(Result);
-			State->Changelist = FAmethystGitSourceControlChangelist::StagedChangelist;
-			StagedChangelist->Files.AddUnique(State);
-			continue;
-		}
-		// Working check
-		if (!TChar<TCHAR>::IsWhitespace(Result[1]))
-		{
-			StagedChangelist->Files.Remove(State);
-			State->Changelist = FAmethystGitSourceControlChangelist::WorkingChangelist;
-			WorkingChangelist->Files.AddUnique(State);
-		}
+		return false;
 	}
+
+	// Package saves read this cache on the game thread. Publish the complete snapshot there too.
+	Provider.PublishChangelists([&Provider, Root, Results = MoveTemp(Results)]()
+	{
+		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> StagedChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
+		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> WorkingChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
+		StagedChangelist->Files.Reset();
+		WorkingChangelist->Files.Reset();
+
+		for (const auto& Result : Results)
+		{
+			if (Result.Len() < 3)
+			{
+				continue;
+			}
+			const FString File = GetFullPathFromGitStatus(Result, Root);
+			TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(File);
+			// Staged check
+			if (!TChar<TCHAR>::IsWhitespace(Result[0]) && Result[0] != TEXT('?'))
+			{
+				State->Changelist = FAmethystGitSourceControlChangelist::StagedChangelist;
+				StagedChangelist->Files.Add(State);
+				continue;
+			}
+			// Working check
+			if (!TChar<TCHAR>::IsWhitespace(Result[1]))
+			{
+				State->Changelist = FAmethystGitSourceControlChangelist::WorkingChangelist;
+				WorkingChangelist->Files.Add(State);
+			}
+		}
+	});
 	return true;
 }
 #endif
@@ -1920,34 +1931,8 @@ void UpdateFileStagingOnSaved(const FString& Filename, UPackage* Pkg, FObjectPos
 	
 bool UpdateFileStagingOnSavedInternal(const FString& Filename)
 {
-	bool bResult = false;
 	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
-	if (!Module)
-	{
-		return false;
-	}
-	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
-	if (!Provider.IsGitAvailable())
-	{
-		return bResult;
-	}
-	TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(Filename);
-
-	if (State->Changelist.GetName().Equals(TEXT("Staged")))
-	{
-		TArray<FString> File;
-		File.Add(Filename);
-		const FString RepositoryRoot = ChangeRepositoryRootIfSubmodule(File, Provider.GetGitBinaryPath(), Provider.GetPathToRepositoryRoot());
-		if (File.Num() == 0)
-		{
-			return true;
-		}
-		TArray<FString> DummyResults;
-		TArray<FString> DummyMsgs;
-		bResult = RunCommand(TEXT("add"), Provider.GetGitBinaryPath(), RepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), File, DummyResults, DummyMsgs);
-	}
-	
-	return bResult;
+	return Module && Module->GetProvider().QueueSavedFile(Filename);
 }
 #endif
 	

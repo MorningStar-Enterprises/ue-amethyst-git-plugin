@@ -252,9 +252,10 @@ void UpdateFileStagingOnSaved(const FString& Filename, UPackage* Pkg, FObjectPos
 #endif
 
 /**
- * Keep Consistency of being file staged with simple argument
+ * Queue an already staged package for restaging after a successful save.
  *
- * @param	Filename			Saved filename
+ * @param Filename Saved package path.
+ * @return True when queued. Git completion is asynchronous.
  */
 bool UpdateFileStagingOnSavedInternal(const FString& Filename);
 	

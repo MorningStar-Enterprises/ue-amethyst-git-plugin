@@ -75,12 +75,12 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 		SavedHandle = UPackage::PackageSavedWithContextEvent.AddLambda(
 			[this](const FString& Filename, UPackage* Package, FObjectPostSaveContext Context)
 			{
-				if (IsInGameThread() && Context.SaveSucceeded() && !Context.IsCooking() && !Context.IsProceduralSave()
-					&& !(Context.GetSaveFlags() & SAVE_FromAutosave) && CompleteMergeSave(Filename, Package))
+				if (!IsInGameThread() || !Context.SaveSucceeded() || Context.IsCooking() || Context.IsProceduralSave()
+					|| (Context.GetSaveFlags() & SAVE_FromAutosave) || CompleteMergeSave(Filename, Package))
 				{
 					return;
 				}
-				AmethystGitSourceControlUtils::UpdateFileStagingOnSaved(Filename, Package, Context);
+				QueueSavedFile(Filename);
 			});
 	}
 #endif
@@ -264,6 +264,51 @@ int32 FAmethystGitSourceControlProvider::GetNumLastErrors() const
 	return LastErrors.Num();
 }
 
+bool FAmethystGitSourceControlProvider::QueueSavedFile(const FString& Filename)
+{
+	if (!IsInGameThread() || !IsGitAvailable() || IsEngineExitRequested() || Filename.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString File = FPaths::ConvertRelativePathToFull(Filename);
+	const auto* State = StateCache.Find(File);
+	if (!State || (*State)->Changelist != FAmethystGitSourceControlChangelist::StagedChangelist)
+	{
+		return false;
+	}
+
+	if (!StagingPool)
+	{
+		StagingPool.Reset(FQueuedThreadPool::Allocate());
+		if (!StagingPool || !StagingPool->Create(1, 512 * 1024, TPri_Normal, TEXT("AmethystGitStaging")))
+		{
+			StagingPool.Reset();
+			UE_LOG(LogSourceControl, Error, TEXT("Could not start the Git staging thread."));
+			return false;
+		}
+	}
+
+	// Only immutable values cross the thread boundary. Never retain a package or cached state.
+	PendingStaging.Add(File, AsyncPool(*StagingPool, [File, Binary = PathToGitBinary, Root = PathToRepositoryRoot]()
+	{
+		TArray<FString> Files{File};
+		const FString Repository = AmethystGitSourceControlUtils::ChangeRepositoryRootIfSubmodule(Files, Binary, Root);
+		if (Files.IsEmpty())
+		{
+			return true;
+		}
+		TArray<FString> Results, Errors;
+		if (!AmethystGitSourceControlUtils::RunCommand(TEXT("add"), Binary, Repository, { TEXT("--") }, Files, Results, Errors))
+		{
+			UE_LOG(LogSourceControl, Error, TEXT("Failed to stage saved file '%s': %s"), *File, *FString::Join(Errors, TEXT("\n")));
+			return false;
+		}
+		return true;
+	}).Share());
+	return true;
+}
+
 void FAmethystGitSourceControlProvider::Close()
 {
 	if (bClosing.Exchange(true))
@@ -292,6 +337,18 @@ void FAmethystGitSourceControlProvider::Close()
 		Initialization.Reset();
 	}
 
+	// Drain accepted saves before destroying the pool or unloading plugin code.
+	if (StagingPool)
+	{
+		for (const auto& Save : PendingStaging)
+		{
+			Save.Value.Wait();
+		}
+		PendingStaging.Reset();
+		StagingPool->Destroy();
+		StagingPool.Reset();
+	}
+
 	// Pull can wait for package work on this thread. Service only our own requests
 	// while the workers finish, without dispatching editor callbacks during teardown.
 	for (FAmethystGitSourceControlCommand* Command : CommandQueue)
@@ -311,6 +368,7 @@ void FAmethystGitSourceControlProvider::Close()
 		}
 	}
 	CommandQueue.Reset();
+	ProcessPackageTasks();
 	NextFetchTime = 0.0;
 	// clear the cache
 	StateCache.Empty();
@@ -543,7 +601,11 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 
 	FAmethystGitSourceControlCommand* Command = new FAmethystGitSourceControlCommand(InOperation, Worker.ToSharedRef());
 	const bool bHadExplicitFiles = AbsoluteFiles.Num() > 0;
-	Command->UpdateRepositoryRootIfSubmodule(AbsoluteFiles);
+	Command->bPrepareFiles = InConcurrency == EConcurrency::Asynchronous;
+	if (!Command->bPrepareFiles)
+	{
+		Command->UpdateRepositoryRootIfSubmodule(AbsoluteFiles);
+	}
 	if (bHadExplicitFiles && AbsoluteFiles.Num() == 0)
 	{
 		delete Command;
@@ -563,7 +625,7 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 		}
 	}
 #endif
-	Command->Files = AbsoluteFiles;
+	Command->Files = MoveTemp(AbsoluteFiles);
 	Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 
 #if ENGINE_MAJOR_VERSION == 5
@@ -764,6 +826,24 @@ void FAmethystGitSourceControlProvider::UpdateRepositoryStatus(const class FAmet
 	}
 }
 
+void FAmethystGitSourceControlProvider::PublishChangelists(TUniqueFunction<void()> Apply)
+{
+	if (IsInGameThread())
+	{
+		Apply();
+	}
+	else
+	{
+		PackageTasks.Enqueue([this, Apply = MoveTemp(Apply)]()
+		{
+			if (!bClosing)
+			{
+				Apply();
+			}
+		});
+	}
+}
+
 void FAmethystGitSourceControlProvider::RunPackageTask(TUniqueFunction<void()> Task)
 {
 	if (IsInGameThread())
@@ -913,17 +993,18 @@ void FAmethystGitSourceControlProvider::Tick()
 
 		if (Command.bExecuteProcessed.Load())
 		{
-			// Remove command from the queue
 			CommandQueue.RemoveAt(CommandIndex);
+			// Apply snapshots queued after the start of this tick before notifying listeners.
+			ProcessPackageTasks();
 
-			if (!Command.IsCanceled())
+			if (Command.bWorkerExecuted && !Command.IsCanceled())
 			{
 				// Update repository status on UpdateStatus operations
 				UpdateRepositoryStatus(Command);
 			}
 
 			// let command update the states of any files
-			bStatesUpdated |= Command.Worker->UpdateStates();
+			bStatesUpdated |= Command.bWorkerExecuted && Command.Worker->UpdateStates();
 
 			// dump any messages to output log
 			OutputCommandMessages(Command);
@@ -1065,6 +1146,24 @@ ECommandResult::Type FAmethystGitSourceControlProvider::ExecuteSynchronousComman
 
 ECommandResult::Type FAmethystGitSourceControlProvider::IssueCommand(FAmethystGitSourceControlCommand& InCommand, const bool bSynchronous)
 {
+	// Snapshot outstanding writes. A later success for another path must not mask a failure.
+	const bool bSubmitting = InCommand.Operation->GetName() == "CheckIn";
+	for (auto It = PendingStaging.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsReady())
+		{
+			InCommand.PendingStaging.Add(It.Value());
+		}
+		else if (It.Value().Get())
+		{
+			It.RemoveCurrent();
+		}
+		else if (bSubmitting)
+		{
+			InCommand.PendingStaging.Add(It.Value());
+			It.RemoveCurrent();
+		}
+	}
 	if (!bSynchronous && GThreadPool != nullptr)
 	{
 		// Queue this to our worker thread(s) for resolving.
@@ -1079,7 +1178,10 @@ ECommandResult::Type FAmethystGitSourceControlProvider::IssueCommand(FAmethystGi
 
 		InCommand.bCommandSuccessful = InCommand.DoWork();
 
-		InCommand.Worker->UpdateStates();
+		if (InCommand.bWorkerExecuted)
+		{
+			InCommand.Worker->UpdateStates();
+		}
 
 		OutputCommandMessages(InCommand);
 

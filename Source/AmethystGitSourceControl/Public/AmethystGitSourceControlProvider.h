@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Containers/Queue.h"
 #include "AmethystGitSourceControlChangelist.h"
 #include "ISourceControlProvider.h"
@@ -131,6 +132,9 @@ public:
 	/** Execute a package operation on the game thread before the calling worker continues. */
 	void RunPackageTask(TUniqueFunction<void()> Task);
 
+	/** Publish a status snapshot on the game thread without blocking initialization. */
+	void PublishChangelists(TUniqueFunction<void()> Apply);
+
 	/** Is git binary found and working. */
 	inline bool IsGitAvailable() const
 	{
@@ -206,6 +210,9 @@ public:
 
 	/** Get number of error messages seen after running last perforce command */
 	int32 GetNumLastErrors() const;
+
+	/** Queue a saved, already staged package. Returns whether the request was accepted. */
+	bool QueueSavedFile(const FString& Filename);
 
 	/** Remove a named file from the state cache */
 	bool RemoveFileFromCache(const FString& Filename);
@@ -342,6 +349,9 @@ private:
 	bool bCompletingMergeSave = false;
 	TOptional<ECommandResult::Type> TryDeferMergeResolve(const FString& File, const FString& Root);
 	bool CompleteMergeSave(const FString& Filename, UPackage* Package);
+	/** A single writer keeps consecutive saves ordered and independent of the command pool. */
+	TUniquePtr<FQueuedThreadPool> StagingPool;
+	TMap<FString, TSharedFuture<bool>> PendingStaging;
 	FDelegateHandle SavedHandle;
 	FDelegateHandle RenamedHandle;
 };

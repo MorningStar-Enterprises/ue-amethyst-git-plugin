@@ -36,7 +36,30 @@ void FAmethystGitSourceControlCommand::UpdateRepositoryRootIfSubmodule(TArray<FS
 
 bool FAmethystGitSourceControlCommand::DoWork()
 {
-	const bool bResult = Worker->Execute(*this);
+	bool bStaged = true;
+	for (const TSharedFuture<bool>& Save : PendingStaging)
+	{
+		bStaged &= Save.Get();
+	}
+	bool bResult = false;
+	if (!bStaged && Operation->GetName() == "CheckIn")
+	{
+		ResultInfo.ErrorMessages.Add(TEXT("Could not stage a saved package. Review the index before submitting."));
+	}
+	else
+	{
+		bResult = true;
+		const bool bExplicitSelection = !Files.IsEmpty();
+		if (bPrepareFiles)
+		{
+			UpdateRepositoryRootIfSubmodule(Files);
+		}
+		if (!bExplicitSelection || !Files.IsEmpty())
+		{
+			bWorkerExecuted = true;
+			bResult = Worker->Execute(*this);
+		}
+	}
 	bCommandSuccessful = bResult;
 	bExecuteProcessed.Store(true);
 

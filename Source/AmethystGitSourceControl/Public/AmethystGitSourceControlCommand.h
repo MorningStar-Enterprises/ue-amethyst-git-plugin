@@ -8,6 +8,7 @@
 #include "AmethystGitSourceControlChangelist.h"
 #include "ISourceControlProvider.h"
 #include "Misc/IQueuedWork.h"
+#include "Async/Future.h"
 #include "Runtime/Launch/Resources/Version.h"
 
 /** Accumulated error and info messages for a revision control operation.  */
@@ -111,6 +112,15 @@ public:
 
 	/** If true, this command will be automatically cleaned up in Tick() */
 	bool bAutoDelete;
+
+	/** Wait for previously saved packages before reading or changing the index. */
+	TArray<TSharedFuture<bool>> PendingStaging;
+
+	/** Resolve repositories and ignored paths on the execution thread for async operations. */
+	bool bPrepareFiles = false;
+
+	/** A filtered selection must never turn into a repository-wide operation. */
+	bool bWorkerExecuted = false;
 
 	/** Whether we are running multi-treaded or not*/
 	EConcurrency::Type Concurrency;
