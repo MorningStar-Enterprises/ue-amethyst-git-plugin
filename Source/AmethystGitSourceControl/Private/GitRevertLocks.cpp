@@ -5,7 +5,7 @@
 
 #include "Misc/Paths.h"
 
-bool AmethystGitSourceControlUtils::ParseRevertLocks(const FString& Root, const TArray<FString>& Files,
+bool AmethystGitSourceControlUtils::ParseVerifiedLocks(const FString& Root, const TArray<FString>& Files,
 	const TArray<FString>& Rows, TMap<FString, FString>& OutLocks)
 {
 	OutLocks.Reset();
@@ -60,4 +60,16 @@ bool AmethystGitSourceControlUtils::ParseRevertLocks(const FString& Root, const 
 	}
 	OutLocks = MoveTemp(Owned);
 	return true;
+}
+
+bool AmethystGitSourceControlUtils::ReconcileCheckoutLocks(const FString& Root, const TArray<FString>& Rows,
+	TArray<FString>& InOutFiles)
+{
+	TMap<FString, FString> Owned;
+	if (InOutFiles.IsEmpty() || !ParseVerifiedLocks(Root, InOutFiles, Rows, Owned))
+	{
+		InOutFiles.Reset();
+		return false;
+	}
+	return InOutFiles.RemoveAll([&Owned](const FString& File) { return !Owned.Contains(File); }) == 0;
 }

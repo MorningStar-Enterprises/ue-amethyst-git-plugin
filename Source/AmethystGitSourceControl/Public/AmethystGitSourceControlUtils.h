@@ -12,6 +12,12 @@
 #include "UObject/ObjectSaveContext.h"
 #endif
 
+namespace AmethystGitSourceControlConstants
+{
+/** The maximum number of files we submit in a single Git command */
+inline constexpr int32 MaxFilesPerBatch = 50;
+} // namespace AmethystGitSourceControlConstants
+
 class FAmethystGitSourceControlState;
 
 class FAmethystGitSourceControlCommand;

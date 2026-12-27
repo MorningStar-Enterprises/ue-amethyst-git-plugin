@@ -58,12 +58,6 @@
 
 #define LOCTEXT_NAMESPACE "AmethystGitSourceControl"
 
-namespace AmethystGitSourceControlConstants
-{
-/** The maximum number of files we submit in a single Git command */
-const int32 MaxFilesPerBatch = 50;
-} // namespace AmethystGitSourceControlConstants
-
 FGitScopedTempFile::FGitScopedTempFile(const FText& InText)
 {
 	Filename = FPaths::CreateTempFilename(*FPaths::ProjectLogDir(), TEXT("Git-Temp"), TEXT(".txt"));

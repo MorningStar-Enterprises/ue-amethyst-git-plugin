@@ -132,25 +132,53 @@ bool FGitCheckOutWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 		return InCommand.bCommandSuccessful;
 	}
 
-	const bool bSuccess = AmethystGitSourceControlUtils::RunLFSCommand(TEXT("lock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary, FAmethystGitSourceControlModule::GetEmptyStringArray(), LockableRelativeFiles, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
-	InCommand.bCommandSuccessful = bSuccess;
-	const FString& LockUser = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
-	if (bSuccess)
+	using namespace AmethystGitSourceControlUtils;
+	const FString& Root = InCommand.PathToGitRoot;
+	const FString LockUser = FAmethystGitSourceControlModule::Get().GetProvider().GetLockUser();
+	TArray<FString> AbsoluteFiles;
+	InCommand.bCommandSuccessful = true;
+	// Resolve each batch before advancing. An already-owned lock must not skip later batches.
+	constexpr int32 BatchSize = AmethystGitSourceControlConstants::MaxFilesPerBatch;
+	for (int32 Start = 0; Start < LockableRelativeFiles.Num(); Start += BatchSize)
 	{
-		TArray<FString> AbsoluteFiles;
-		for (const auto& RelativeFile : LockableRelativeFiles)
+		const TArray<FString> Batch(LockableRelativeFiles.GetData() + Start, FMath::Min(BatchSize, LockableRelativeFiles.Num() - Start));
+		TArray<FString> Acquired;
+		for (const FString& File : Batch)
 		{
-			FString AbsoluteFile = FPaths::Combine(InCommand.PathToGitRoot, RelativeFile);
-			FPaths::NormalizeFilename(AbsoluteFile);
-			FGitLockedFilesCache::Get().AddLockedFile(InCommand.PathToGitRoot, AbsoluteFile, LockUser);
-			AbsoluteFiles.Add(AbsoluteFile);
+			Acquired.Add(FPaths::ConvertRelativePathToFull(Root, File));
 		}
 
-		AmethystGitSourceControlUtils::CollectNewStates(AbsoluteFiles, States, EFileState::Unset, ETreeState::Unset, ELockState::Locked);
-		for (auto& State : States)
+		TArray<FString> LockErrors;
+		if (!RunLFSCommand(TEXT("lock"), Root, InCommand.PathToGitBinary, {}, Batch, InCommand.ResultInfo.InfoMessages, LockErrors))
 		{
-			State.Value.LockUser = LockUser;
+			// A failed batch can still acquire locks. Only trust authenticated ownership.
+			TArray<FString> Rows;
+			if (!RunLFSCommand(TEXT("locks"), Root, InCommand.PathToGitBinary, { TEXT("--verify") }, {}, Rows, LockErrors))
+			{
+				InCommand.ResultInfo.ErrorMessages.Append(LockErrors);
+				InCommand.bCommandSuccessful = false;
+				break;
+			}
+			if (!ReconcileCheckoutLocks(Root, Rows, Acquired))
+			{
+				InCommand.ResultInfo.ErrorMessages.Append(LockErrors);
+				InCommand.bCommandSuccessful = false;
+			}
 		}
+		for (const FString& File : Acquired)
+		{
+			FGitLockedFilesCache::Get().AddLockedFile(Root, File, LockUser);
+		}
+		AbsoluteFiles.Append(MoveTemp(Acquired));
+		if (!InCommand.bCommandSuccessful)
+		{
+			break;
+		}
+	}
+	CollectNewStates(AbsoluteFiles, States, EFileState::Unset, ETreeState::Unset, ELockState::Locked);
+	for (auto& State : States)
+	{
+		State.Value.LockUser = LockUser;
 	}
 
 	return InCommand.bCommandSuccessful;
@@ -544,7 +572,7 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 	// Git LFS 3.3.0 can return an empty JSON list and exit 0 on HTTP 403.
 	// The verified text listing propagates the failure and reports authenticated ownership.
 	if (!RunLFSCommand(TEXT("locks"), Root, Command.PathToGitBinary, { TEXT("--verify") }, {}, Rows, Errors)
-		|| !ParseRevertLocks(Root, Files, Rows, Owned))
+		|| !ParseVerifiedLocks(Root, Files, Rows, Owned))
 	{
 		Cache.Invalidate(Root);
 		Errors.Add(TEXT("Local revert completed, but Git LFS ownership could not be verified. Check git lfs locks."));

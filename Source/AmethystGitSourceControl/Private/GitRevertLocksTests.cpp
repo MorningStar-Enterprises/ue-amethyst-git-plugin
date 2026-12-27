@@ -14,6 +14,29 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystCheckoutLocksTest, "Amethyst.Git.Checkout.VerifiedBatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystCheckoutLocksTest::RunTest(const FString& Parameters)
+{
+	using namespace AmethystGitSourceControlUtils;
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString Mine = Root / TEXT("Mine.uasset");
+	const FString Other = Root / TEXT("Other.uasset");
+	const TArray<FString> Rows = {
+		TEXT("O Mine.uasset \tFixture\tID:1"),
+		TEXT("  Other.uasset\tFixture\tID:2")
+	};
+	TArray<FString> Files = { Mine };
+	TestTrue(TEXT("Already owned"), ReconcileCheckoutLocks(Root, Rows, Files));
+	Files = { Other, Mine, Root / TEXT("Missing.uasset") };
+	TestFalse(TEXT("Partial checkout"), ReconcileCheckoutLocks(Root, Rows, Files));
+	TestTrue(TEXT("Only verified ownership survives"), Files.Num() == 1 && Files[0] == Mine);
+	TestFalse(TEXT("Malformed response"), ReconcileCheckoutLocks(Root, { Rows[0], TEXT("invalid") }, Files));
+	TestTrue(TEXT("No partial trust"), Files.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystRevertLocksTest, "Amethyst.Git.Revert.VerifiedOwnership",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -30,17 +53,17 @@ bool FAmethystRevertLocksTest::RunTest(const FString& Parameters)
 		TEXT("O Content/Unrelated.uasset\tFixture\tID:2"),
 		TEXT("  Content/Other.uasset\tFixture\tID:3")
 	};
-	TestTrue(TEXT("Verified response"), ParseRevertLocks(Root, Files, Rows, Locks));
+	TestTrue(TEXT("Verified response"), ParseVerifiedLocks(Root, Files, Rows, Locks));
 	TestEqual(TEXT("Only the requested owned lock"), Locks.Num(), 1);
 	TestEqual(TEXT("Exact ID"), Locks.FindRef(Mine), FString(TEXT("A-1")));
 	TArray<FString> Invalid = Rows;
 	Invalid.Add(TEXT("O Content/Another.uasset\tFixture\tID:A-1"));
-	TestFalse(TEXT("Duplicate lock ID"), ParseRevertLocks(Root, Files, Invalid, Locks));
+	TestFalse(TEXT("Duplicate lock ID"), ParseVerifiedLocks(Root, Files, Invalid, Locks));
 	TestTrue(TEXT("No partial results"), Locks.IsEmpty());
-	TestFalse(TEXT("Outside repository"), ParseRevertLocks(Root, Files, { TEXT("O ../File\tFixture\tID:1") }, Locks));
-	TestFalse(TEXT("Invalid ID"), ParseRevertLocks(Root, Files, { TEXT("O File\tFixture\tID:1 --force") }, Locks));
-	TestFalse(TEXT("Unverified list"), ParseRevertLocks(Root, Files, { TEXT("File\tFixture\tID:1") }, Locks));
-	TestTrue(TEXT("No locks"), ParseRevertLocks(Root, Files, {}, Locks));
+	TestFalse(TEXT("Outside repository"), ParseVerifiedLocks(Root, Files, { TEXT("O ../File\tFixture\tID:1") }, Locks));
+	TestFalse(TEXT("Invalid ID"), ParseVerifiedLocks(Root, Files, { TEXT("O File\tFixture\tID:1 --force") }, Locks));
+	TestFalse(TEXT("Unverified list"), ParseVerifiedLocks(Root, Files, { TEXT("File\tFixture\tID:1") }, Locks));
+	TestTrue(TEXT("No locks"), ParseVerifiedLocks(Root, Files, {}, Locks));
 
 	FGitLockedFilesCache Cache([](const FString&, const FString&, bool) {});
 	FGitLockedFilesCache::FLocks Snapshot;
