@@ -8,6 +8,13 @@
 namespace AmethystGitSourceControlUtils
 {
 	/**
+	 * Split a --name-status --no-renames diff or newest-first log into submitted
+	 * paths and deletions. Keep Files Checked Out applies only to surviving paths.
+	 * Return false and clear both outputs if a record cannot be classified.
+	 */
+	bool ParseSubmittedChanges(const TArray<FString>& Rows, TArray<FString>& OutFiles, TArray<FString>& OutDeleted);
+
+	/**
 	 * Collect explicitly owned LFS locks for a successful push, including deleted files.
 	 * SubmittedFiles contains absolute paths from the pre-push diff. QueryLocks lists locks
 	 * for RepositoryRoot only. Neither the filesystem nor the editor state cache is authoritative.

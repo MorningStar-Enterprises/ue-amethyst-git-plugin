@@ -956,6 +956,37 @@ public:
 	FString LockUser;
 };
 
+bool ParseSubmittedChanges(const TArray<FString>& Rows, TArray<FString>& OutFiles, TArray<FString>& OutDeleted)
+{
+	OutFiles.Reset();
+	OutDeleted.Reset();
+	TSet<FString> Seen;
+	for (const FString& Row : Rows)
+	{
+		if (Row.Len() < 3 || Row[1] != '\t' || !FString(TEXT("ADMT")).Contains(Row.Left(1), ESearchCase::CaseSensitive))
+		{
+			OutFiles.Reset();
+			OutDeleted.Reset();
+			return false;
+		}
+
+		// A retry without an upstream can list the same file in multiple commits.
+		// Its newest change wins, including a re-add following an earlier deletion.
+		FString File = Row.Mid(2);
+		bool bAlreadySeen = false;
+		Seen.Add(File, &bAlreadySeen);
+		if (!bAlreadySeen)
+		{
+			if (Row[0] == 'D')
+			{
+				OutDeleted.Add(File);
+			}
+			OutFiles.Add(MoveTemp(File));
+		}
+	}
+	return true;
+}
+
 bool CollectSubmittedLocks(const FString& RepositoryRoot, const FString& LockUser,
 	const TArray<FString>& SubmittedFiles, bool bPushSucceeded,
 	TFunctionRef<bool(TArray<FString>&)> QueryLocks, TArray<FString>& OutFiles)

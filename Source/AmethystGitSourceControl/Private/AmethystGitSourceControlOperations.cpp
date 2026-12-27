@@ -214,22 +214,34 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 
 		// Collect difference between the remote and what we have on top of remote locally. This is to handle unpushed commits other than the one we just did.
 		// Doesn't matter that we're not synced. Because our local branch is always based on the remote.
+		const bool bKeepCheckedOut = InCommand.bUsingGitLfsLocking && Operation->GetKeepCheckedOut();
+		const FString OutputFormat = bKeepCheckedOut ? TEXT("--name-status") : TEXT("--name-only");
+		TArray<FString> DeletedFiles;
 		TArray<FString> CommittedFiles;
 		FString BranchName;
 		bool bDiffSuccess;
 		if (AmethystGitSourceControlUtils::GetRemoteBranchName(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, BranchName))
 		{
-			TArray<FString> Parameters {"--name-only", "--no-renames", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--"};
+			TArray<FString> Parameters {OutputFormat, "--no-renames", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--"};
 			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("-c core.quotePath=false diff"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters,
 															  FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
 		}
 		else
 		{
 			// Get all non-remote commits and list out their files
-			TArray<FString> Parameters {"--name-only", "--no-renames", "--pretty=", "HEAD", "--not", "--remotes=origin", "--"};
+			TArray<FString> Parameters {OutputFormat, "--no-renames", "--pretty=", "HEAD", "--not", "--remotes=origin", "--"};
 			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(TEXT("-c core.quotePath=false log"), InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Parameters, FAmethystGitSourceControlModule::GetEmptyStringArray(), CommittedFiles, InCommand.ResultInfo.ErrorMessages);
-			// Dedup files list between commits
-			CommittedFiles = TSet<FString>{CommittedFiles}.Array();
+			if (!bKeepCheckedOut)
+			{
+				CommittedFiles = TSet<FString>{CommittedFiles}.Array();
+			}
+		}
+
+		if (bDiffSuccess && bKeepCheckedOut)
+		{
+			const TArray<FString> Rows = MoveTemp(CommittedFiles);
+			bDiffSuccess = AmethystGitSourceControlUtils::ParseSubmittedChanges(Rows, CommittedFiles, DeletedFiles);
+			DeletedFiles = AmethystGitSourceControlUtils::AbsoluteFilenames(DeletedFiles, InCommand.PathToRepositoryRoot);
 		}
 
 		bool bUnpushedFiles;
@@ -330,7 +342,7 @@ bool FGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 					InCommand.PathToGitBinary, {}, {}, Results, InCommand.ResultInfo.ErrorMessages);
 			};
 			if (!bDiffSuccess || !AmethystGitSourceControlUtils::CollectSubmittedLocks(InCommand.PathToGitRoot,
-				Provider.GetLockUser(), CommittedFiles, bPushed, QueryLocks, LockedFiles))
+				Provider.GetLockUser(), bKeepCheckedOut ? DeletedFiles : CommittedFiles, bPushed, QueryLocks, LockedFiles))
 			{
 				if (bPushed)
 				{

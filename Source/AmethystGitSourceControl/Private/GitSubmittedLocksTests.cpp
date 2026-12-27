@@ -57,4 +57,28 @@ bool FAmethystSubmittedLocksTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystKeepCheckedOutTest, "Amethyst.Git.CheckIn.KeepCheckedOut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystKeepCheckedOutTest::RunTest(const FString& Parameters)
+{
+	using namespace AmethystGitSourceControlUtils;
+	TArray<FString> Files;
+	TArray<FString> Deleted;
+	const TArray<FString> Rows = {
+		TEXT("M\tContent/My Asset.uasset"),
+		TEXT("A\tContent/Restored.uasset"),
+		TEXT("D\tContent/Removed.uasset"),
+		TEXT("D\tContent/Restored.uasset"),
+		TEXT("M\tContent/Removed.uasset")
+	};
+	TestTrue(TEXT("Read newest-first changes"), ParseSubmittedChanges(Rows, Files, Deleted));
+	TestEqual(TEXT("Refresh all unique paths"), Files.Num(), 3);
+	TestEqual(TEXT("Only one deletion remains"), Deleted.Num(), 1);
+	TestTrue(TEXT("Deleted asset eligible for unlock"), Deleted.Contains(TEXT("Content/Removed.uasset")));
+	TestFalse(TEXT("Reject incomplete records"), ParseSubmittedChanges({ Rows[2], TEXT("M") }, Files, Deleted));
+	TestTrue(TEXT("Never unlock from a partial listing"), Deleted.IsEmpty() && Files.IsEmpty());
+	return true;
+}
+
 #endif
