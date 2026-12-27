@@ -4,6 +4,9 @@
 // or copy at http://opensource.org/licenses/MIT)
 
 #include "AmethystGitSourceControlUtils.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "GitProcess.h"
 
 #include "GitMessageLog.h"
@@ -1834,6 +1837,80 @@ FString GetFullPathFromGitStatus(const FString& Result, const FString& InReposit
 }
 
 #if ENGINE_MAJOR_VERSION == 5
+/** An empty selection replaces the full list. Otherwise only reconcile the queried paths. */
+static void PublishStatusRows(FAmethystGitSourceControlProvider& Provider, const FString& Root,
+	TArray<FString> Results, TSet<FString> Paths = {})
+{
+	// Package saves read this cache on the game thread. Publish the complete snapshot there too.
+	Provider.PublishChangelists([&Provider, Root, Results = MoveTemp(Results), Paths = MoveTemp(Paths)]()
+	{
+		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> StagedChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
+		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> WorkingChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
+		if (Paths.IsEmpty())
+		{
+			StagedChangelist->Files.Reset();
+			WorkingChangelist->Files.Reset();
+		}
+		else
+		{
+			const auto Selected = [&Paths](const FSourceControlStateRef& State) { return Paths.Contains(State->GetFilename()); };
+			StagedChangelist->Files.RemoveAll(Selected);
+			WorkingChangelist->Files.RemoveAll(Selected);
+			for (const FString& Path : Paths)
+			{
+				Provider.GetStateInternal(Path)->Changelist.Reset();
+			}
+		}
+
+		for (const auto& Result : Results)
+		{
+			if (Result.Len() < 3)
+			{
+				continue;
+			}
+			const FString File = GetFullPathFromGitStatus(Result, Root);
+			TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(File);
+			// Staged check
+			if (!TChar<TCHAR>::IsWhitespace(Result[0]) && Result[0] != TEXT('?'))
+			{
+				State->Changelist = FAmethystGitSourceControlChangelist::StagedChangelist;
+				StagedChangelist->Files.Add(State);
+				continue;
+			}
+			// Working check
+			if (!TChar<TCHAR>::IsWhitespace(Result[1]))
+			{
+				State->Changelist = FAmethystGitSourceControlChangelist::WorkingChangelist;
+				WorkingChangelist->Files.Add(State);
+			}
+		}
+	});
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGitTargetedStatusTest, "Amethyst.Git.Status.TargetedChangelists",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGitTargetedStatusTest::RunTest(const FString& Parameters)
+{
+	FAmethystGitSourceControlProvider Provider;
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString File = Root / TEXT("Content/A.uasset");
+	const auto Staged = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
+	const auto Working = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
+	PublishStatusRows(Provider, Root, { TEXT("M  Content/A.uasset"), TEXT("A  Content/B.uasset") });
+	PublishStatusRows(Provider, Root, { TEXT(" M Content/A.uasset") }, { File });
+	TestEqual(TEXT("Preserve other staged files"), Staged->Files.Num(), 1);
+	TestEqual(TEXT("Move the edited file to working"), Working->Files.Num(), 1);
+	PublishStatusRows(Provider, Root, {}, { File });
+	TestTrue(TEXT("Clean file removed"), Working->Files.IsEmpty());
+	TestTrue(TEXT("Old membership cleared"), Provider.GetStateInternal(File)->Changelist.GetName().IsEmpty());
+	TestEqual(TEXT("Unrelated entry remains staged"), Staged->Files.Num(), 1);
+	Provider.Close();
+	return true;
+}
+#endif
+
 bool UpdateChangelistStateByCommand()
 {
 	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
@@ -1859,51 +1936,21 @@ bool UpdateChangelistStateByCommand()
 		return false;
 	}
 
-	// Package saves read this cache on the game thread. Publish the complete snapshot there too.
-	Provider.PublishChangelists([&Provider, Root, Results = MoveTemp(Results)]()
-	{
-		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> StagedChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
-		TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> WorkingChangelist = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
-		StagedChangelist->Files.Reset();
-		WorkingChangelist->Files.Reset();
-
-		for (const auto& Result : Results)
-		{
-			if (Result.Len() < 3)
-			{
-				continue;
-			}
-			const FString File = GetFullPathFromGitStatus(Result, Root);
-			TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(File);
-			// Staged check
-			if (!TChar<TCHAR>::IsWhitespace(Result[0]) && Result[0] != TEXT('?'))
-			{
-				State->Changelist = FAmethystGitSourceControlChangelist::StagedChangelist;
-				StagedChangelist->Files.Add(State);
-				continue;
-			}
-			// Working check
-			if (!TChar<TCHAR>::IsWhitespace(Result[1]))
-			{
-				State->Changelist = FAmethystGitSourceControlChangelist::WorkingChangelist;
-				WorkingChangelist->Files.Add(State);
-			}
-		}
-	});
+	PublishStatusRows(Provider, Root, MoveTemp(Results));
 	return true;
 }
 #endif
 	
 // Run a batch of Git "status" command to update status of given files and/or directories.
 bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const bool InUsingLfsLocking, const TArray<FString>& InFiles,
-					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists)
+					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists, bool bPreparedFiles)
 {
 	if (FAmethystGitSourceControlCommand::IsQueryCanceled())
 	{
 		return false;
 	}
 	TArray<FString> StatusFiles = InFiles;
-	const FString StatusRepositoryRoot = ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
+	const FString StatusRepositoryRoot = bPreparedFiles ? InRepositoryRoot : ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
 	if (InFiles.Num() > 0 && StatusFiles.Num() == 0)
 	{
 		return true;
@@ -1936,9 +1983,25 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 	}
 
 #if ENGINE_MAJOR_VERSION == 5
-	if (bRefreshChangelists)
+	if (bRefreshChangelists && bResult && !FAmethystGitSourceControlCommand::IsQueryCanceled())
 	{
-		UpdateChangelistStateByCommand();
+		// Explicit file queries already contain the porcelain rows needed for the two lists.
+		// Directories and renames can affect paths outside the selection and need a full scan.
+		auto* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+		const FString Content = StatusRepositoryRoot / TEXT("Content");
+		if (bPreparedFiles && Module && FPaths::IsSamePath(StatusRepositoryRoot, Module->GetProvider().GetPathToRepositoryRoot())
+			&& !RepoFiles.ContainsByPredicate([&Content](const FString& Path)
+			{
+				return !FPaths::IsUnderDirectory(Path, Content) || FPaths::DirectoryExists(Path);
+			})
+			&& !Results.ContainsByPredicate([](const FString& Row) { return Row.Contains(TEXT(" -> ")); }))
+		{
+			PublishStatusRows(Module->GetProvider(), StatusRepositoryRoot, MoveTemp(Results), TSet<FString>(RepoFiles));
+		}
+		else
+		{
+			UpdateChangelistStateByCommand();
+		}
 	}
 #endif
 

@@ -794,7 +794,8 @@ bool FGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& InCommand
 	if(InCommand.Files.Num() > 0)
 	{
 		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
-		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+		InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, InCommand.ResultInfo.ErrorMessages, UpdatedStates,
+			/*bRefreshChangelists=*/true, /*bPreparedFiles=*/true);
 		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
 		if (InCommand.bCommandSuccessful && !InCommand.IsCanceled())
 		{

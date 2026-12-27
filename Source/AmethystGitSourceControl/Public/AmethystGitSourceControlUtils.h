@@ -234,11 +234,12 @@ void CheckRemote(const FString& InPathToGitBinary, const FString& InRepositoryRo
  * @param	InFiles				The files to be operated on
  * @param	OutErrorMessages	Any errors (from StdErr) as an array per-line
  * @param   OutStates           The resultant states
- * @param   bRefreshChangelists Rebuild both lists from Git unless the caller reconciles individual files.
+ * @param   bRefreshChangelists Update staging membership unless the caller reconciles it.
+ * @param   bPreparedFiles True for explicit paths already filtered and resolved by the command.
  * @returns true if the command succeeded and returned no errors
  */
 bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const bool InUsingLfsLocking, const TArray<FString>& InFiles,
-					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists = true);
+					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists = true, bool bPreparedFiles = false);
 
 #if ENGINE_MAJOR_VERSION == 5
 /**
