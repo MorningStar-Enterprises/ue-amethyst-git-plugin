@@ -30,6 +30,7 @@
 #include "Misc/DateTime.h"
 #include "GitLockedFilesCache.h"
 #include "GitSubmittedLocks.h"
+#include "GitPullFiles.h"
 #include "Misc/Timespan.h"
 
 #include "PackageTools.h"
@@ -2442,6 +2443,57 @@ bool FetchRemote(const FString& InPathToGitBinary, const FString& InPathToReposi
 					  FAmethystGitSourceControlModule::GetEmptyStringArray(), OutResults, OutErrorMessages);
 }
 
+TArray<FString> CollectPullFiles(const TArray<FString>& RequestedFiles, const TArray<FString>& ChangedFiles,
+	TArray<FString>& OutStatusFiles)
+{
+	if (RequestedFiles.IsEmpty())
+	{
+		OutStatusFiles.Append(ChangedFiles);
+		return ChangedFiles;
+	}
+
+	// Sync may pass the same array for input and output. Snapshot the caller's selection
+	// before appending status paths. Only the caller reloads packages in that selection.
+	TSet<FString> Requested;
+	TArray<FString> Directories;
+	for (const FString& Path : RequestedFiles)
+	{
+		FString Normalized = FPaths::ConvertRelativePathToFull(Path);
+		FPaths::NormalizeDirectoryName(Normalized);
+		if (Path.EndsWith(TEXT("/")) || Path.EndsWith(TEXT("\\")) ||
+			(!Normalized.EndsWith(TEXT(".uasset")) && !Normalized.EndsWith(TEXT(".umap")) && FPaths::DirectoryExists(Normalized)))
+		{
+			Directories.Add(Normalized);
+		}
+#if PLATFORM_WINDOWS
+		Normalized.ToLowerInline();
+#endif
+		Requested.Add(MoveTemp(Normalized));
+	}
+
+	TArray<FString> AdditionalFiles;
+	for (const FString& File : ChangedFiles)
+	{
+		FString Key = FPaths::ConvertRelativePathToFull(File);
+#if PLATFORM_WINDOWS
+		Key.ToLowerInline();
+#endif
+		bool bAlreadyRequested = false;
+		Requested.Add(Key, &bAlreadyRequested);
+		if (bAlreadyRequested)
+		{
+			continue;
+		}
+
+		OutStatusFiles.Add(File);
+		if (!Directories.ContainsByPredicate([&File](const FString& Dir) { return FPaths::IsUnderDirectory(File, Dir); }))
+		{
+			AdditionalFiles.Add(File);
+		}
+	}
+	return AdditionalFiles;
+}
+
 bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToRepositoryRoot, const TArray<FString>& InFiles, TArray<FString>& OutFiles,
 				TArray<FString>& OutResults, TArray<FString>& OutErrorMessages)
 {
@@ -2461,8 +2513,6 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 		return false;
 	}
 
-	const TSet<FString> AlreadyReloaded {InFiles};
-
 	// Get remote branch
 	FString RemoteBranch;
 	if (!GetRemoteBranchName(InPathToGitBinary, InPathToRepositoryRoot, RemoteBranch))
@@ -2473,7 +2523,7 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 
 	// Get the list of files which will be updated (either ones we changed locally, which will get potentially rebased or merged, or the remote ones that will update)
 	TArray<FString> DifferentFiles;
-	const bool bResultDiff = RunCommand(TEXT("diff"), InPathToGitBinary, InPathToRepositoryRoot, { TEXT("--name-only"), RemoteBranch }, FAmethystGitSourceControlModule::GetEmptyStringArray(), DifferentFiles, OutErrorMessages);
+	const bool bResultDiff = RunCommand(TEXT("-c core.quotePath=false diff"), InPathToGitBinary, InPathToRepositoryRoot, { TEXT("--name-only"), RemoteBranch, TEXT("--") }, FAmethystGitSourceControlModule::GetEmptyStringArray(), DifferentFiles, OutErrorMessages);
 	if (!bResultDiff)
 	{
 		return false;
@@ -2487,24 +2537,9 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 
 	const TArray<FString>& AbsoluteDifferentFiles = AbsoluteFilenames(DifferentFiles, InPathToRepositoryRoot);
 
-	if (AlreadyReloaded.Num())
-	{
-		OutFiles.Reserve(AbsoluteDifferentFiles.Num() - AlreadyReloaded.Num());
-		for (const auto& File : AbsoluteDifferentFiles)
-		{
-			if (!AlreadyReloaded.Contains(File))
-			{
-				OutFiles.Add(File);
-			}
-		}
-	}
-	else
-	{
-		OutFiles.Append(AbsoluteDifferentFiles);
-	}
-
+	const TArray<FString> AdditionalFiles = CollectPullFiles(InFiles, AbsoluteDifferentFiles, OutFiles);
 	TArray<FString> Files;
-	for (const auto& File : OutFiles)
+	for (const auto& File : AdditionalFiles)
 	{
 		if (IsFileLFSLockable(File))
 		{
