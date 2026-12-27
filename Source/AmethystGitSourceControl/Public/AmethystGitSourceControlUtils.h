@@ -172,14 +172,14 @@ AMETHYSTGITSOURCECONTROL_API  bool RunCommand( const FString & InCommand, const 
 bool RunCommandInternalRaw(const FString& InCommand, const FString& InPathToGitBinary, const FString& InRepositoryRoot, const TArray<FString>& InParameters, const TArray<FString>& InFiles, FString& OutResults, FString& OutErrors, const int32 ExpectedReturnCode = 0);
 
 /**
- * Unloads packages of specified named files
+ * Detach loaded packages on the game thread and retain weak references across the Git operation.
  */
-TArray<class UPackage*> UnlinkPackages(const TArray<FString>& InPackageNames);
+TArray<TWeakObjectPtr<class UPackage>> UnlinkPackages(const TArray<FString>& InPackageNames);
 
 /**
- * Reloads packages for these packages
+ * Reload surviving packages on the game thread and unload those deleted on disk.
  */
-void ReloadPackages(TArray<UPackage*>& InPackagesToReload);
+void ReloadPackages(const TArray<TWeakObjectPtr<UPackage>>& InPackagesToReload);
 
 /**
  * Gets all Git tracked files, including within directories, recursively

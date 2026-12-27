@@ -31,6 +31,8 @@
 #include "GitLockedFilesCache.h"
 #include "GitSubmittedLocks.h"
 #include "GitPullFiles.h"
+#include "GitPackageReload.h"
+#include "UObject/Package.h"
 #include "Misc/Timespan.h"
 
 #include "PackageTools.h"
@@ -1180,9 +1182,10 @@ static void RunGetConflictStatus(const FString& InPathToGitBinary, const FString
 	}
 }
 
-TArray<UPackage*> UnlinkPackages(const TArray<FString>& InPackageNames)
+TArray<TWeakObjectPtr<UPackage>> UnlinkPackages(const TArray<FString>& InPackageNames)
 {
-	TArray<UPackage*> LoadedPackages;
+	check(IsInGameThread());
+	TArray<TWeakObjectPtr<UPackage>> LoadedPackages;
 	// UE-COPY: ContentBrowserUtils::SyncPathsFromSourceControl()
 	if (InPackageNames.Num() > 0)
 	{
@@ -1217,27 +1220,53 @@ TArray<UPackage*> UnlinkPackages(const TArray<FString>& InPackageNames)
 	return LoadedPackages;
 }
 
-void ReloadPackages(TArray<UPackage*>& InPackagesToReload)
+TArray<UPackage*> ResolveLivePackages(const TArray<TWeakObjectPtr<UPackage>>& Pending)
 {
-	// UE-COPY: ContentBrowserUtils::SyncPathsFromSourceControl()
-	// Syncing may have deleted some packages, so we need to unload those rather than re-load them...
-	TArray<UPackage*> PackagesToUnload;
-	InPackagesToReload.RemoveAll([&](UPackage* InPackage) -> bool {
-		const FString PackageExtension = InPackage->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-		const FString PackageFilename = FPackageName::LongPackageNameToFilename(InPackage->GetName(), PackageExtension);
-		if (!FPaths::FileExists(PackageFilename))
+	check(IsInGameThread());
+	TArray<UPackage*> Live;
+	Live.Reserve(Pending.Num());
+	for (const TWeakObjectPtr<UPackage>& Entry : Pending)
+	{
+		if (UPackage* Package = Entry.Get())
 		{
-			PackagesToUnload.Emplace(InPackage);
-			return true; // remove package
+			Live.Add(Package);
 		}
-		return false; // keep package
+	}
+	return Live;
+}
+
+void ReloadPackages(const TArray<TWeakObjectPtr<UPackage>>& InPackagesToReload)
+{
+	TArray<UPackage*> PackagesToReload = ResolveLivePackages(InPackagesToReload);
+	TArray<TWeakObjectPtr<UPackage>> Deleted;
+	PackagesToReload.RemoveAll([&Deleted](UPackage* Package)
+	{
+		const FString Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+		FString Filename;
+		if (!FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), Filename, Extension))
+		{
+			// A mount point can disappear during a pull. That does not imply a deletion.
+			return true;
+		}
+		if (!FPaths::FileExists(Filename))
+		{
+			Deleted.Emplace(Package);
+			return true;
+		}
+		return false;
 	});
 
-	// Hot-reload the new packages...
-	UPackageTools::ReloadPackages(InPackagesToReload);
+	if (!PackagesToReload.IsEmpty())
+	{
+		UPackageTools::ReloadPackages(PackagesToReload);
+	}
 
-	// Unload any deleted packages...
-	UPackageTools::UnloadPackages(PackagesToUnload);
+	// Reloading a world may collect packages that were still live before the reload.
+	TArray<UPackage*> PackagesToUnload = ResolveLivePackages(Deleted);
+	if (!PackagesToUnload.IsEmpty())
+	{
+		UPackageTools::UnloadPackages(PackagesToUnload);
+	}
 }
 
 /// Convert filename relative to the repository root to absolute path (inplace)
@@ -2548,7 +2577,7 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 	}
 
 	const bool bShouldReload = Files.Num() > 0;
-	TArray<UPackage*> PackagesToReload;
+	TArray<TWeakObjectPtr<UPackage>> PackagesToReload;
 	if (bShouldReload)
 	{
 		const auto PackagesToReloadResult = Async(EAsyncExecution::TaskGraphMainThread, [=] {
@@ -2565,8 +2594,7 @@ bool PullOrigin(const FString& InPathToGitBinary, const FString& InPathToReposit
 	if (bShouldReload)
 	{
 		const auto ReloadPackagesResult = Async(EAsyncExecution::TaskGraphMainThread, [=] {
-			TArray<UPackage*> Packages = PackagesToReload;
-			ReloadPackages(Packages);
+			ReloadPackages(PackagesToReload);
 		});
 		ReloadPackagesResult.Wait();
 	}

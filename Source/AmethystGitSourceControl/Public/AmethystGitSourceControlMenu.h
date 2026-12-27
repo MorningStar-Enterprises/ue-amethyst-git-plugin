@@ -59,9 +59,6 @@ private:
 	/** Was there a need to stash away modifications before Sync? */
 	bool bStashMadeBeforeSync;
 
-	/** Loaded packages to reload after a Sync or Revert operation */
-	TArray<UPackage*> PackagesToReload;
-
 	/** Current revision control operation from extended menu if any */
 	static TWeakPtr<class SNotificationItem> OperationInProgressNotification;
 

@@ -345,7 +345,7 @@ void FAmethystGitSourceControlMenu::RevertAllCallback(const FSourceControlOperat
 
 	// Get a list of all the checked out packages
 	TArray<FString> PackageNames;
-	TArray<UPackage*> LoadedPackages;
+	TArray<TWeakObjectPtr<UPackage>> LoadedPackages;
 	TMap<FString, FSourceControlStatePtr> PackageStates;
 	FEditorFileUtils::FindAllSubmittablePackageFiles(PackageStates, true);
 
@@ -357,7 +357,7 @@ void FAmethystGitSourceControlMenu::RevertAllCallback(const FSourceControlOperat
 		UPackage* Package = FindPackage(nullptr, *PackageName);
 		if (Package != nullptr)
 		{
-			LoadedPackages.Add(Package);
+			LoadedPackages.Emplace(Package);
 
 			if (!Package->IsFullyLoaded())
 			{
@@ -517,8 +517,6 @@ void FAmethystGitSourceControlMenu::OnSourceControlOperationComplete(const FSour
 	{
 		// Unstash any modifications if a stash was made at the beginning of the Sync operation
 		ReApplyStashedModifications();
-		// Reload packages that where unlinked at the beginning of the Sync/Revert operation
-		AmethystGitSourceControlUtils::ReloadPackages(PackagesToReload);
 	}
 
 	// Report result with a notification
