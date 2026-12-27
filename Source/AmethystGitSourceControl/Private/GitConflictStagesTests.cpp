@@ -1,0 +1,106 @@
+// Copyright (c) 2026 MorningStar Enterprises
+// Distributed under the MIT License (see LICENSE.txt).
+
+#include "GitConflictStages.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AmethystGitSourceControlModule.h"
+#include "AmethystGitSourceControlProvider.h"
+#include "AmethystGitSourceControlState.h"
+#include "AmethystGitSourceControlUtils.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictStagesTest, "Amethyst.Git.Conflict.IndexStages",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystConflictStagesTest::RunTest(const FString& Parameters)
+{
+	using namespace AmethystGitSourceControlUtils;
+	FGitConflictStages Stages;
+	const FString Base = FString::ChrN(40, 'a');
+	const FString Ours = FString::ChrN(40, 'b');
+	const FString Theirs = FString::ChrN(40, 'c');
+	const auto Rows = [&](const FString& File)
+	{
+		return TArray<FString>{
+			TEXT("100644 ") + Theirs + TEXT(" 3\t") + File,
+			TEXT("100644 ") + Base + TEXT(" 1\t") + File,
+			TEXT("100644 ") + Ours + TEXT(" 2\t") + File
+		};
+	};
+
+	const FString Short = TEXT("Content/A.uasset");
+	const FString Long = TEXT("Content/Environments/Esta\u00e7\u00e3o Central/Props/Porta de Emerg\u00eancia.uasset");
+	for (const FString& File : { Short, Long })
+	{
+		TestTrue(TEXT("Out-of-order records"), ParseConflictStages(Rows(File), Stages));
+		TestEqual(TEXT("Complete path"), Stages.Filename, File);
+		TestEqual(TEXT("Ancestor"), Stages.BaseId, Base);
+		TestEqual(TEXT("Ours"), Stages.OursId, Ours);
+		TestEqual(TEXT("Theirs"), Stages.TheirsId, Theirs);
+	}
+
+	TArray<FString> Records = Rows(Short);
+	Records.Pop();
+	TestFalse(TEXT("Incomplete conflict"), ParseConflictStages(Records, Stages));
+	TestTrue(TEXT("Invalid input clears previous result"), Stages.Filename.IsEmpty() && Stages.BaseId.IsEmpty());
+	Records.Add(Rows(Short)[0]);
+	TestFalse(TEXT("Duplicate stage"), ParseConflictStages(Records, Stages));
+	Records[2] = Rows(Long)[2];
+	TestFalse(TEXT("Mixed paths"), ParseConflictStages(Records, Stages));
+	Records[2] = TEXT("100644 ") + Ours + TEXT(" 2 Content/A.uasset");
+	TestFalse(TEXT("Missing delimiter"), ParseConflictStages(Records, Stages));
+	return true;
+}
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictCacheTest, "Amethyst.Git.Conflict.ResolveInfo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystConflictCacheTest::RunTest(const FString& Parameters)
+{
+	using namespace AmethystGitSourceControlUtils;
+	FAmethystGitSourceControlProvider& Provider = FAmethystGitSourceControlModule::Get().GetProvider();
+	const FString Relative = TEXT("Content/Conflict_") + FGuid::NewGuid().ToString() + TEXT(".uasset");
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Relative);
+	TMap<FString, FAmethystGitSourceControlState> Input;
+	auto& State = Input.Add(File, FAmethystGitSourceControlState(File));
+	State.State.FileState = EFileState::Unmerged;
+	State.PendingResolveInfo.BaseFile = Relative;
+	State.PendingResolveInfo.RemoteFile = Relative;
+	State.PendingResolveInfo.BaseRevision = FString::ChrN(40, 'a');
+	State.PendingResolveInfo.RemoteRevision = FString::ChrN(40, 'c');
+
+	TMap<const FString, FGitState> Snapshot;
+	CollectNewStates(Input, Snapshot);
+	State.PendingResolveInfo = {};
+	UpdateCachedStates(Snapshot);
+	const auto Cached = Provider.GetStateInternal(File);
+	const auto Info = Cached->GetResolveInfo();
+	TestTrue(TEXT("Conflict reaches cache"), Cached->IsConflicted() && Info.IsValid());
+	TestEqual(TEXT("Base path survives"), Info.BaseFile, Relative);
+	TestEqual(TEXT("Remote path survives"), Info.RemoteFile, Relative);
+	TestEqual(TEXT("Base blob survives"), Info.BaseRevision, FString::ChrN(40, 'a'));
+	TestEqual(TEXT("Remote blob survives"), Info.RemoteRevision, FString::ChrN(40, 'c'));
+
+	TMap<const FString, FGitState> Update;
+	CollectNewStates({ File }, Update, EFileState::Unset, ETreeState::Unset, ELockState::Locked);
+	UpdateCachedStates(Update);
+	TestTrue(TEXT("Lock-only refresh preserves conflict"), Cached->GetResolveInfo().IsValid());
+	CollectNewStates(Input, Update);
+	UpdateCachedStates(Update);
+	TestTrue(TEXT("Incomplete conflict clears stale metadata"), Cached->IsConflicted() && !Cached->GetResolveInfo().IsValid());
+	UpdateCachedStates(Snapshot);
+	CollectNewStates({ File }, Update, EFileState::Added, ETreeState::Staged);
+	UpdateCachedStates(Update);
+	TestTrue(TEXT("Staging resolves conflict"), !Cached->IsConflicted() && !Cached->GetResolveInfo().IsValid());
+
+	Provider.RemoveFileFromIgnoreForceCache(File);
+	Provider.RemoveFileFromCache(File);
+	return true;
+}
+#endif
+
+#endif

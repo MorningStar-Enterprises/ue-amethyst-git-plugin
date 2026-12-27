@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ISourceControlState.h"
 #include "AmethystGitSourceControlChangelist.h"
 #include "AmethystGitSourceControlRevision.h"
 #include "Runtime/Launch/Resources/Version.h"
@@ -123,6 +124,10 @@ struct FGitState
 	ERemoteState::Type RemoteState = ERemoteState::UpToDate;
 	/** The branch with the latest commit for this file */
 	FString HeadBranch;
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	/** Immutable conflict data passed from a status worker to the provider cache. */
+	TSharedPtr<const ISourceControlState::FResolveInfo, ESPMode::ThreadSafe> ResolveInfo;
+#endif
 };
 
 class AMETHYSTGITSOURCECONTROL_API FAmethystGitSourceControlState : public ISourceControlState

@@ -31,6 +31,7 @@
 #include "GitLockedFilesCache.h"
 #include "GitSubmittedLocks.h"
 #include "GitPullFiles.h"
+#include "GitConflictStages.h"
 #include "GitPackageReload.h"
 #include "UObject/Package.h"
 #include "Misc/Timespan.h"
@@ -1115,71 +1116,95 @@ public:
 	ETreeState::Type TreeState;
 };
 
-/**
- * Extract the status of a unmerged (conflict) file
- *
- * Example output of git ls-files --unmerged Content/Blueprints/BP_Test.uasset
-100644 d9b33098273547b57c0af314136f35b494e16dcb 1	Content/Blueprints/BP_Test.uasset
-100644 a14347dc3b589b78fb19ba62a7e3982f343718bc 2	Content/Blueprints/BP_Test.uasset
-100644 f3137a7167c840847cd7bd2bf07eefbfb2d9bcd2 3	Content/Blueprints/BP_Test.uasset
- *
- * 1: The "common ancestor" of the file (the version of the file that both the current and other branch originated from).
- * 2: The version from the current branch (the master branch in this case).
- * 3: The version from the other branch (the test branch)
-*/
-class FGitConflictStatusParser
+bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& OutStages)
 {
-public:
-	/** Parse the unmerge status: extract the base SHA1 identifier of the file */
-	FGitConflictStatusParser(const TArray<FString>& InResults)
+	OutStages = {};
+	if (Records.Num() != 3)
 	{
-		const FString& CommonAncestor = InResults[0]; // 1: The common ancestor of merged branches
-		CommonAncestorFileId = CommonAncestor.Mid(7, 40);
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-		CommonAncestorFileId = CommonAncestor.Mid(7, 40);
-		CommonAncestorFilename = CommonAncestor.Right(50);
-
-		if (ensure(InResults.IsValidIndex(2)))
-		{
-			const FString& RemoteBranch = InResults[2]; // 1: The common ancestor of merged branches
-			RemoteFileId = RemoteBranch.Mid(7, 40);
-			RemoteFilename = RemoteBranch.Right(50);
-		}
-#endif
+		return false;
 	}
 
-	FString CommonAncestorFileId; ///< SHA1 Id of the file (warning: not the commit Id)
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-	FString RemoteFileId;		///< SHA1 Id of the file (warning: not the commit Id)
+	FGitConflictStages Parsed;
+	FString* const Slots[] = { &Parsed.BaseId, &Parsed.OursId, &Parsed.TheirsId };
+	for (const FString& Record : Records)
+	{
+		// Git separates "<mode> <object> <stage>" from the path with the first tab.
+		FString Metadata;
+		FString Path;
+		if (!Record.Split(TEXT("\t"), &Metadata, &Path, ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		Path.RemoveFromEnd(TEXT("\r"));
+		if (Path.IsEmpty() || Path.StartsWith(TEXT("\"")) ||
+			(!Parsed.Filename.IsEmpty() && !Parsed.Filename.Equals(Path, ESearchCase::CaseSensitive)))
+		{
+			return false;
+		}
+		Parsed.Filename = MoveTemp(Path);
 
-	FString CommonAncestorFilename;
-	FString RemoteFilename;
-#endif
-};
+		TArray<FString> Fields;
+		Metadata.ParseIntoArray(Fields, TEXT(" "), true);
+		if (Fields.Num() != 3 || Fields[0].Len() != 6 || (Fields[1].Len() != 40 && Fields[1].Len() != 64))
+		{
+			return false;
+		}
+		for (TCHAR Digit : Fields[0])
+		{
+			if (Digit < '0' || Digit > '7')
+			{
+				return false;
+			}
+		}
+		for (TCHAR Digit : Fields[1])
+		{
+			if (!FChar::IsHexDigit(Digit))
+			{
+				return false;
+			}
+		}
 
-/** Execute a command to get the details of a conflict */
+		if (Fields[2].Len() != 1 || Fields[2][0] < '1' || Fields[2][0] > '3')
+		{
+			return false;
+		}
+		FString& Slot = *Slots[Fields[2][0] - '1'];
+		if (!Slot.IsEmpty())
+		{
+			return false;
+		}
+		Slot = MoveTemp(Fields[1]);
+	}
+
+	if (Parsed.BaseId.Len() != Parsed.OursId.Len() || Parsed.BaseId.Len() != Parsed.TheirsId.Len())
+	{
+		return false;
+	}
+	OutStages = MoveTemp(Parsed);
+	return true;
+}
+
+/** Read index stages for one literal path without changing the repository's Git settings. */
 static void RunGetConflictStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, FAmethystGitSourceControlState& InOutFileState)
 {
-	TArray<FString> ErrorMessages;
+	TArray<FString> Errors;
 	TArray<FString> Results;
-	TArray<FString> Files;
-	Files.Add(InFile);
-	TArray<FString> Parameters;
-	Parameters.Add(TEXT("--unmerged"));
-	bool bResult = RunCommandInternal(TEXT("ls-files"), InPathToGitBinary, InRepositoryRoot, Parameters, Files, Results, ErrorMessages);
-	if (bResult && Results.Num() == 3)
+	FGitConflictStages Stages;
+	if (!RunCommandInternal(TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), InPathToGitBinary,
+		InRepositoryRoot, { TEXT("--unmerged"), TEXT("--") }, { InFile }, Results, Errors) ||
+		!ParseConflictStages(Results, Stages))
 	{
-		// Parse the unmerge status: extract the base revision (or the other branch?)
-		FGitConflictStatusParser ConflictStatus(Results);
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-		InOutFileState.PendingResolveInfo.BaseFile = ConflictStatus.CommonAncestorFilename;
-		InOutFileState.PendingResolveInfo.BaseRevision = ConflictStatus.CommonAncestorFileId;
-		InOutFileState.PendingResolveInfo.RemoteFile = ConflictStatus.RemoteFilename;
-		InOutFileState.PendingResolveInfo.RemoteRevision = ConflictStatus.RemoteFileId;
-#else
-		InOutFileState.PendingMergeBaseFileHash = ConflictStatus.CommonAncestorFileId;
-#endif
+		return;
 	}
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	InOutFileState.PendingResolveInfo.BaseFile = Stages.Filename;
+	InOutFileState.PendingResolveInfo.BaseRevision = MoveTemp(Stages.BaseId);
+	InOutFileState.PendingResolveInfo.RemoteFile = MoveTemp(Stages.Filename);
+	InOutFileState.PendingResolveInfo.RemoteRevision = MoveTemp(Stages.TheirsId);
+#else
+	InOutFileState.PendingMergeBaseFileHash = MoveTemp(Stages.BaseId);
+#endif
 }
 
 TArray<TWeakObjectPtr<UPackage>> UnlinkPackages(const TArray<FString>& InPackageNames)
@@ -1287,7 +1312,7 @@ bool ListFilesInDirectoryRecurse(const FString& InPathToGitBinary, const FString
 	TArray<FString> ErrorMessages;
 	TArray<FString> Directory;
 	Directory.Add(InDirectory);
-	const bool bResult = RunCommandInternal(TEXT("ls-files"), InPathToGitBinary, InRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), Directory, OutFiles, ErrorMessages);
+	const bool bResult = RunCommandInternal(TEXT("-c core.quotePath=false ls-files"), InPathToGitBinary, InRepositoryRoot, FAmethystGitSourceControlModule::GetEmptyStringArray(), Directory, OutFiles, ErrorMessages);
 	AbsoluteFilenames(InRepositoryRoot, OutFiles);
 	return bResult;
 }
@@ -1751,7 +1776,7 @@ bool UpdateChangelistStateByCommand()
 	Parameters.Add(TEXT("--porcelain"));
 	TArray<FString> Results;
 	TArray<FString> ErrorMsg;
-	const bool bResult = RunCommand(TEXT("--no-optional-locks status"), Provider.GetGitBinaryPath(), Provider.GetPathToRepositoryRoot(), Parameters, Files, Results, ErrorMsg);
+	const bool bResult = RunCommand(TEXT("-c core.quotePath=false --no-optional-locks status"), Provider.GetGitBinaryPath(), Provider.GetPathToRepositoryRoot(), Parameters, Files, Results, ErrorMsg);
 	for (const auto& Result : Results)
 	{
 		FString File = GetFullPathFromGitStatus(Result, Provider.GetPathToRepositoryRoot());
@@ -1801,7 +1826,7 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 	Parameters.Add(TEXT("-uall")); // make sure we use -uall to list all files instead of directories
 	TArray<FString> Results;
 	// avoid locking the index when not needed (useful for status updates)
-	const bool bResult = RunCommand(TEXT("--no-optional-locks status"), InPathToGitBinary, StatusRepositoryRoot, Parameters, RepoFiles, Results, OutErrorMessages);
+	const bool bResult = RunCommand(TEXT("-c core.quotePath=false --no-optional-locks status"), InPathToGitBinary, StatusRepositoryRoot, Parameters, RepoFiles, Results, OutErrorMessages);
 	TMap<FString, FString> ResultsMap;
 	for (const auto& Result : Results)
 	{
@@ -2285,11 +2310,16 @@ bool UpdateCachedStates(const TMap<const FString, FGitState>& InResults)
 		if (NewState.FileState != EFileState::Unset)
 		{
 			// Invalid transition
-			if (NewState.FileState == EFileState::Added && !State->IsUnknown() && !State->CanAdd())
+			if (NewState.FileState == EFileState::Added && !State->IsConflicted() && !State->IsUnknown() && !State->CanAdd())
 			{
 				continue;
 			}
 			State->State.FileState = NewState.FileState;
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+			// A full status replaces the previous conflict. Lock-only updates leave it intact.
+			State->PendingResolveInfo = State->IsConflicted() && NewState.ResolveInfo.IsValid()
+				? *NewState.ResolveInfo : ISourceControlState::FResolveInfo{};
+#endif
 		}
 		if (NewState.TreeState != ETreeState::Unset)
 		{
@@ -2331,7 +2361,13 @@ bool CollectNewStates(const TMap<FString, FAmethystGitSourceControlState>& InSta
 	
 	for (const auto& InState : InStates)
 	{
-		OutResults.Add(InState.Key, InState.Value.State);
+		FGitState& Snapshot = OutResults.Add(InState.Key, InState.Value.State);
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+		if (InState.Value.IsConflicted() && InState.Value.PendingResolveInfo.IsValid())
+		{
+			Snapshot.ResolveInfo = MakeShared<ISourceControlState::FResolveInfo, ESPMode::ThreadSafe>(InState.Value.PendingResolveInfo);
+		}
+#endif
 	}
 
 	return true;
