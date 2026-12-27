@@ -4,6 +4,7 @@
 // or copy at http://opensource.org/licenses/MIT)
 
 #include "AmethystGitSourceControlState.h"
+#include "Misc/Paths.h"
 
 #if ENGINE_MAJOR_VERSION >= 5
 #include "Textures/SlateIcon.h"
@@ -14,19 +15,75 @@
 
 #define LOCTEXT_NAMESPACE "AmethystGitSourceControl.State"
 
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+// The Blueprint merge tool asks for item zero and looks up the base by revision.
+// Index blobs may have no corresponding commit, particularly after an autostash.
+static bool HasConflictRevisions(const FAmethystGitSourceControlState& State)
+{
+	const auto& Info = State.PendingResolveInfo;
+	return State.IsConflicted() && Info.IsValid() && !Info.BaseRevision.IsEmpty()
+		&& Info.BaseFile == Info.RemoteFile && !FPaths::IsRelative(State.LocalFilename)
+		&& State.LocalFilename.EndsWith(TEXT("/") + Info.RemoteFile);
+}
+
+static TSharedPtr<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe> MakeConflictRevision(
+	const FAmethystGitSourceControlState& State, bool bIncoming)
+{
+	if (!HasConflictRevisions(State))
+	{
+		return nullptr;
+	}
+
+	const auto& Info = State.PendingResolveInfo;
+	const FString& Path = Info.RemoteFile;
+	FString Root = State.LocalFilename.LeftChop(Path.Len());
+	FPaths::NormalizeDirectoryName(Root);
+
+	auto Revision = MakeShared<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe>();
+	Revision->PathToRepoRoot = MoveTemp(Root);
+	Revision->Filename = Path;
+	Revision->FileHash = bIncoming ? Info.RemoteRevision : Info.BaseRevision;
+	Revision->RevisionNumber = bIncoming ? -3 : -1;
+	Revision->Description = bIncoming ? TEXT("Incoming conflict version") : TEXT("Merge base");
+	return Revision;
+}
+#endif
+
 int32 FAmethystGitSourceControlState::GetHistorySize() const
 {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	if (HasConflictRevisions(*this))
+	{
+		return History.Num() + 1;
+	}
+#endif
 	return History.Num();
 }
 
 TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FAmethystGitSourceControlState::GetHistoryItem( int32 HistoryIndex ) const
 {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	if (HasConflictRevisions(*this))
+	{
+		if (HistoryIndex == 0)
+		{
+			return MakeConflictRevision(*this, true);
+		}
+		--HistoryIndex;
+	}
+#endif
 	check(History.IsValidIndex(HistoryIndex));
 	return History[HistoryIndex];
 }
 
 TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FAmethystGitSourceControlState::FindHistoryRevision(int32 RevisionNumber) const
 {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	if (RevisionNumber == -1 || RevisionNumber == -3)
+	{
+		return MakeConflictRevision(*this, RevisionNumber == -3);
+	}
+#endif
 	for (auto Iter(History.CreateConstIterator()); Iter; Iter++)
 	{
 		if ((*Iter)->GetRevisionNumber() == RevisionNumber)
@@ -40,9 +97,15 @@ TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FAmethystGitSource
 
 TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FAmethystGitSourceControlState::FindHistoryRevision(const FString& InRevision) const
 {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+	if (!InRevision.IsEmpty() && (InRevision == PendingResolveInfo.BaseRevision || InRevision == PendingResolveInfo.RemoteRevision))
+	{
+		return MakeConflictRevision(*this, InRevision == PendingResolveInfo.RemoteRevision);
+	}
+#endif
 	for (const auto& Revision : History)
 	{
-		if (Revision->GetRevision() == InRevision)
+		if (Revision->GetRevision() == InRevision || Revision->CommitId == InRevision)
 		{
 			return Revision;
 		}
@@ -77,7 +140,16 @@ TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FAmethystGitSource
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
 ISourceControlState::FResolveInfo FAmethystGitSourceControlState::GetResolveInfo() const
 {
-	return PendingResolveInfo;
+	// UE resolves relative provider lookups against the executable directory.
+	// Keep Git paths relative internally and use the same absolute key as the state cache.
+	if (!HasConflictRevisions(*this))
+	{
+		return {};
+	}
+	FResolveInfo Info = PendingResolveInfo;
+	Info.BaseFile = LocalFilename;
+	Info.RemoteFile = LocalFilename;
+	return Info;
 }
 #endif
 

@@ -9,7 +9,7 @@
 #include "Runtime/Launch/Resources/Version.h"
 #include "Misc/DateTime.h"
 
-/** Revision of a file, linked to a specific commit */
+/** A committed file revision or an immutable conflict blob from the index. */
 class FAmethystGitSourceControlRevision : public ISourceControlRevision
 {
 public:
@@ -67,10 +67,10 @@ public:
 	TSharedPtr<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe> BranchSource;
 
 	/** The date this revision was made */
-	FDateTime Date;
+	FDateTime Date = FDateTime::MinValue();
 
 	/** The size of the file at this revision */
-	int32 FileSize;
+	int32 FileSize = 0;
 
 	/** Dynamic repository root **/
 	FString PathToRepoRoot;

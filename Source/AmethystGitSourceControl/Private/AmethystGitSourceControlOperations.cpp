@@ -724,14 +724,8 @@ bool FGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& InCommand
 					const FString& File = State.Key;
 					TAmethystGitSourceControlHistory History;
 
-					if (State.Value.IsConflicted())
-					{
-						// In case of a merge conflict, we first need to get the tip of the "remote branch" (MERGE_HEAD)
-						AmethystGitSourceControlUtils::RunGetHistory(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File, true,
-															 InCommand.ResultInfo.ErrorMessages, History);
-					}
 					// Get the history of the file in the current branch
-					InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunGetHistory(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File, false,
+					InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunGetHistory(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File,
 																						 InCommand.ResultInfo.ErrorMessages, History);
 					Histories.Add(*File, History);
 				}

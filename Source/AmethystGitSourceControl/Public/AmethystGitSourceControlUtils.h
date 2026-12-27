@@ -282,11 +282,12 @@ bool UpdateChangelistStateByCommand();
  *
  * @param	InPathToGitBinary	The path to the Git binary
  * @param	InRepositoryRoot	The Git repository from where to run the command - usually the Game directory
- * @param	InParameter			The parameters to the Git show command (rev:path)
+ * @param	InParameter			A commit:path expression or the full conflict blob ID
  * @param	InDumpFileName		The temporary file to dump the revision
+ * @param	InFilterPath		Repository-relative path for blob filters, empty for commit:path
  * @returns true if the command succeeded and returned no errors
 */
-bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter, const FString& InDumpFileName);
+bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter, const FString& InDumpFileName, const FString& InFilterPath = FString());
 
 /**
  * Run a Git "log" command and parse it.
@@ -294,11 +295,10 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
  * @param	InPathToGitBinary	The path to the Git binary
  * @param	InRepositoryRoot	The Git repository from where to run the command - usually the Game directory
  * @param	InFile				The file to be operated on
- * @param	bMergeConflict		In case of a merge conflict, we also need to get the tip of the "remote branch" (MERGE_HEAD) before the log of the "current branch" (HEAD)
  * @param	OutErrorMessages	Any errors (from StdErr) as an array per-line
  * @param	OutHistory			The history of the file
  */
-bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, bool bMergeConflict, TArray<FString>& OutErrorMessages, TAmethystGitSourceControlHistory& OutHistory);
+bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, TArray<FString>& OutErrorMessages, TAmethystGitSourceControlHistory& OutHistory);
 
 /**
  * Helper function to convert a filename array to relative paths.

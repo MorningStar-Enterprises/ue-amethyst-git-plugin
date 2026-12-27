@@ -39,6 +39,27 @@ bool FAmethystGitSourceControlRevision::Get( FString& InOutFilename ) const
 		PathToRepositoryRoot = PathToRepoRoot;
 	}
 
+	// A conflict can come from a stash or a replayed commit. Read its captured
+	// blob directly and supply the original path for attributes and LFS filters.
+	if (CommitId.IsEmpty())
+	{
+		if (FileHash.IsEmpty() || Filename.IsEmpty() || PathToRepoRoot.IsEmpty() || Filename.Contains(TEXT("\"")))
+		{
+			return false;
+		}
+		if (!InOutFilename.IsEmpty() && FPaths::IsSamePath(InOutFilename, PathToRepoRoot / Filename))
+		{
+		return false;
+		}
+		if (InOutFilename.IsEmpty())
+		{
+			IFileManager::Get().MakeDirectory(*FPaths::DiffDir(), true);
+			const FString UniqueName = FGuid::NewGuid().ToString() + TEXT("-") + FPaths::GetCleanFilename(Filename);
+			InOutFilename = FPaths::ConvertRelativePathToFull(FPaths::DiffDir() / UniqueName);
+		}
+		return AmethystGitSourceControlUtils::RunDumpToFile(PathToGitBinary, PathToRepoRoot, FileHash, InOutFilename, Filename);
+	}
+
 	// if a filename for the temp file wasn't supplied generate a unique-ish one
 	if(InOutFilename.Len() == 0)
 	{
@@ -86,7 +107,7 @@ int32 FAmethystGitSourceControlRevision::GetRevisionNumber() const
 
 const FString& FAmethystGitSourceControlRevision::GetRevision() const
 {
-	return ShortCommitId;
+	return CommitId.IsEmpty() ? FileHash : ShortCommitId;
 }
 
 const FString& FAmethystGitSourceControlRevision::GetDescription() const

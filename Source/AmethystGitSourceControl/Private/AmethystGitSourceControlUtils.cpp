@@ -1909,12 +1909,10 @@ void UpdateStateOnAssetRename(const FAssetData& InAssetData, const FString& InOl
 }
 
 // Run a Git `cat-file --filters` command to dump the binary content of a revision into a file.
-bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter, const FString& InDumpFileName)
+bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter, const FString& InDumpFileName, const FString& InFilterPath)
 {
 	int32 ReturnCode = -1;
 	FString FullCommand;
-
-	FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
 
 	if (!InRepositoryRoot.IsEmpty())
 	{
@@ -1928,7 +1926,11 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 	// Newer versions (2.9.3.windows.2) support smudge/clean filters used by Git LFS, git-fat, git-annex, etc
 	FullCommand += TEXT("cat-file --filters ");
 
-	// Append to the command the parameter
+	if (!InFilterPath.IsEmpty())
+	{
+		FullCommand += TEXT("--path=\"") + InFilterPath + TEXT("\" ");
+	}
+
 	FullCommand += TEXT("\"") + InParameter + TEXT("\"");
 
 	const bool bLaunchDetached = false;
@@ -1938,7 +1940,10 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 	void* PipeRead = nullptr;
 	void* PipeWrite = nullptr;
 
-	verify(FPlatformProcess::CreatePipe(PipeRead, PipeWrite));
+	if (!FPlatformProcess::CreatePipe(PipeRead, PipeWrite))
+	{
+		return false;
+	}
 
 	UE_LOG(LogSourceControl, Log, TEXT("RunDumpToFile: 'git %s'"), *FullCommand);
 
@@ -1967,33 +1972,37 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
         }
     #endif
 
-#if ENGINE_MAJOR_VERSION == 5 && 0
-	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*PathToGitOrEnvBinary, *FullCommand, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, *InRepositoryRoot, PipeWrite, nullptr, nullptr);
-#else
-	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*PathToGitOrEnvBinary, *FullCommand, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, *InRepositoryRoot, PipeWrite);
-#endif
-	if(ProcessHandle.IsValid())
+	// Keep filter diagnostics off the binary stream. Binary chunks may legitimately
+	// start with 'D' and end with a newline, just like Git LFS progress messages.
+	void* ErrorRead = nullptr;
+	void* ErrorWrite = nullptr;
+	if (!FPlatformProcess::CreatePipe(ErrorRead, ErrorWrite))
 	{
-		FPlatformProcess::Sleep(0.01f);
-
+		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+		return false;
+	}
+	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*PathToGitOrEnvBinary, *FullCommand,
+		bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, *InRepositoryRoot, PipeWrite, nullptr, ErrorWrite);
+	if (ProcessHandle.IsValid())
+	{
 		TArray<uint8> BinaryFileContent;
-		bool bShouldContinue = true;
-		while (FPlatformProcess::IsProcRunning(ProcessHandle) || bShouldContinue)
+		FString Diagnostics;
+		bool bRunning;
+		bool bRead;
+		do
 		{
-			TArray<uint8> BinaryData;
-			bShouldContinue = FPlatformProcess::ReadPipeToArray(PipeRead, BinaryData);
-			if (BinaryData.Num() > 0)
+			bRunning = FPlatformProcess::IsProcRunning(ProcessHandle);
+			TArray<uint8> Data;
+			FPlatformProcess::ReadPipeToArray(PipeRead, Data);
+			const FString Error = FPlatformProcess::ReadPipe(ErrorRead);
+			bRead = !Data.IsEmpty() || !Error.IsEmpty();
+			BinaryFileContent.Append(Data);
+			Diagnostics += Error;
+			if (bRunning && !bRead)
 			{
-				// @todo: this is hacky!
-				bool bIsLFSMessage = BinaryData[0] == 68 // Check for D in "Downloading"
-									&& BinaryData.Last() == 10; // Check for new line
-				if (AmethystGitSourceControl.AccessSettings().IsUsingGitLfsLocking() && bIsLFSMessage)
-				{
-					continue;
-				}
-				BinaryFileContent.Append(MoveTemp(BinaryData));
+				FPlatformProcess::Sleep(0.001f);
 			}
-		}
+		} while (bRunning || bRead);
 
 		FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode);
 		if (ReturnCode == 0)
@@ -2011,7 +2020,7 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("DumpToFile: ReturnCode=%d"), ReturnCode);
+			UE_LOG(LogSourceControl, Error, TEXT("DumpToFile: ReturnCode=%d %s"), ReturnCode, *Diagnostics);
 		}
 
 		FPlatformProcess::CloseProc(ProcessHandle);
@@ -2021,6 +2030,7 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 		UE_LOG(LogSourceControl, Error, TEXT("Failed to launch 'git cat-file'"));
 	}
 
+	FPlatformProcess::ClosePipe(ErrorRead, ErrorWrite);
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 
 	return (ReturnCode == 0);
@@ -2198,7 +2208,7 @@ public:
 };
 
 // Run a Git "log" command and parse it.
-bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, bool bMergeConflict,
+bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile,
 				   TArray<FString>& OutErrorMessages, TAmethystGitSourceControlHistory& OutHistory)
 {
 	bool bResults;
@@ -2210,20 +2220,11 @@ bool RunGetHistory(const FString& InPathToGitBinary, const FString& InRepository
 		Parameters.Add(TEXT("--date=raw"));
 		Parameters.Add(TEXT("--name-status")); // relative filename at this revision, preceded by a status character
 		Parameters.Add(TEXT("--pretty=medium")); // make sure format matches expected in ParseLogResults
-		if (bMergeConflict)
-		{
-			// In case of a merge conflict, we also need to get the tip of the "remote branch" (MERGE_HEAD) before the log of the "current branch" (HEAD)
-			// @todo does not work for a cherry-pick! Test for a rebase.
-			Parameters.Add(TEXT("MERGE_HEAD"));
-			Parameters.Add(TEXT("--max-count 1"));
-		}
-		else
-		{
-			Parameters.Add(TEXT("--max-count 250")); // Increase default count to 250 from 100
-		}
+		Parameters.Add(TEXT("--max-count=250"));
+		Parameters.Add(TEXT("--"));
 		TArray<FString> Files;
 		Files.Add(*InFile);
-		bResults = RunCommand(TEXT("log"), InPathToGitBinary, InRepositoryRoot, Parameters, Files, Results, OutErrorMessages);
+		bResults = RunCommand(TEXT("-c core.quotePath=false log"), InPathToGitBinary, InRepositoryRoot, Parameters, Files, Results, OutErrorMessages);
 		if (bResults)
 		{
 			ParseLogResults(Results, OutHistory);

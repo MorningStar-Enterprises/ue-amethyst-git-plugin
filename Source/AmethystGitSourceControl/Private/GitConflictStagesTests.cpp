@@ -80,8 +80,8 @@ bool FAmethystConflictCacheTest::RunTest(const FString& Parameters)
 	const auto Cached = Provider.GetStateInternal(File);
 	const auto Info = Cached->GetResolveInfo();
 	TestTrue(TEXT("Conflict reaches cache"), Cached->IsConflicted() && Info.IsValid());
-	TestEqual(TEXT("Base path survives"), Info.BaseFile, Relative);
-	TestEqual(TEXT("Remote path survives"), Info.RemoteFile, Relative);
+	TestEqual(TEXT("Base path survives"), Info.BaseFile, File);
+	TestEqual(TEXT("Remote path survives"), Info.RemoteFile, File);
 	TestEqual(TEXT("Base blob survives"), Info.BaseRevision, FString::ChrN(40, 'a'));
 	TestEqual(TEXT("Remote blob survives"), Info.RemoteRevision, FString::ChrN(40, 'c'));
 
@@ -99,6 +99,52 @@ bool FAmethystConflictCacheTest::RunTest(const FString& Parameters)
 
 	Provider.RemoveFileFromIgnoreForceCache(File);
 	Provider.RemoveFileFromCache(File);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictRevisionsTest, "Amethyst.Git.Conflict.Revisions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystConflictRevisionsTest::RunTest(const FString& Parameters)
+{
+	const FString Relative = TEXT("Content/Example Asset.uasset");
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Relative);
+	FAmethystGitSourceControlState State(File);
+	State.State.FileState = EFileState::Unmerged;
+	State.PendingResolveInfo.BaseFile = Relative;
+	State.PendingResolveInfo.RemoteFile = Relative;
+	State.PendingResolveInfo.BaseRevision = FString::ChrN(40, 'a');
+	State.PendingResolveInfo.RemoteRevision = FString::ChrN(40, 'c');
+
+	const auto Info = State.GetResolveInfo();
+	TestEqual(TEXT("Git path remains relative"), State.PendingResolveInfo.RemoteFile, Relative);
+	if (!TestEqual(TEXT("Incoming available without log"), State.GetHistorySize(), 1))
+	{
+		return false;
+	}
+	const auto Incoming = State.GetHistoryItem(0);
+	const auto Base = State.FindHistoryRevision(Info.BaseRevision);
+	if (!TestTrue(TEXT("Both index revisions available"), Incoming.IsValid() && Base.IsValid()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Incoming blob"), Incoming->GetRevision(), Info.RemoteRevision);
+	TestEqual(TEXT("Base blob"), Base->GetRevision(), Info.BaseRevision);
+	TestTrue(TEXT("Incoming by ID"), State.FindHistoryRevision(Info.RemoteRevision).IsValid());
+
+	auto Commit = MakeShared<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe>();
+	Commit->CommitId = FString::ChrN(40, 'd');
+	Commit->ShortCommitId = Commit->CommitId.Left(8);
+	Commit->RevisionNumber = 1;
+	State.History.Add(Commit);
+	TestTrue(TEXT("Committed history follows incoming"), State.GetHistoryItem(1) == Commit);
+	TestTrue(TEXT("Short commit ID"), State.FindHistoryRevision(Commit->ShortCommitId) == Commit);
+	TestTrue(TEXT("Full commit ID"), State.FindHistoryRevision(Commit->CommitId) == Commit);
+
+	State.State.FileState = EFileState::Added;
+	TestEqual(TEXT("Only committed history remains"), State.GetHistorySize(), 1);
+	TestTrue(TEXT("First commit restored"), State.GetHistoryItem(0) == Commit);
+	TestFalse(TEXT("Resolved base expires"), State.FindHistoryRevision(Info.BaseRevision).IsValid());
 	return true;
 }
 #endif
