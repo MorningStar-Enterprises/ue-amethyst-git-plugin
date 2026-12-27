@@ -308,7 +308,7 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion( )
 				.VAlign(VAlign_Center)
 				[
 					SNew(SHorizontalBox)
-					.ToolTipText(LOCTEXT("UseGitLfsLocking_Tooltip", "Uses Git LFS 2 File Locking workflow (CheckOut and Commit/Push)."))
+					.ToolTipText(LOCTEXT("UseGitLfsLocking_Tooltip", "Uses Git LFS File Locking workflow (CheckOut and Commit/Push)."))
 				+ SHorizontalBox::Slot()
 				.FillWidth(0.1f)
 				[
@@ -322,10 +322,10 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion( )
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("UseGitLfsLocking", "Uses Git LFS 2 File Locking workflow"))
+					.Text(LOCTEXT("UseGitLfsLocking", "Uses Git LFS File Locking workflow"))
 				.Font(Font)
 				]
-			// Username credential used to access the Git LFS 2 File Locks server
+			// Username credential used to access the Git LFS File Locks server
 			+ SHorizontalBox::Slot()
 				.FillWidth(2.0f)
 				.VAlign(VAlign_Center)
@@ -424,7 +424,7 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion( )
 	#define TT_RepoRoot LOCTEXT("RepositoryRootLabel_Tooltip", "Path to the root of the Git repository")
 	#define TT_UserName LOCTEXT("UserNameLabel_Tooltip", "Git Username fetched from local config")
 	#define TT_Email LOCTEXT("GitUserEmail_Tooltip", "Git E-mail fetched from local config")
-	#define TT_LFS LOCTEXT("UseGitLfsLocking_Tooltip", "Uses Git LFS 2 File Locking workflow (CheckOut and Commit/Push).")
+	#define TT_LFS LOCTEXT("UseGitLfsLocking_Tooltip", "Uses Git LFS File Locking workflow (CheckOut and Commit/Push).")
 
 	ChildSlot
 	[
@@ -455,6 +455,38 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion( )
 				.FilePath(this, &Self::GetBinaryPathString)
 				.FileTypeFilter(FileFilterText)
 				.OnPathPicked(this, &Self::OnBinaryPathPicked)
+			]
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			ROW_LEFT( 10.0f )
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("LfsPathLabel", "Git LFS Path"))
+				.ToolTipText(LOCTEXT("LfsPathHelp", "Choose a Git LFS executable for plugin commands. Clear the path to use the bundled version."))
+			]
+			ROW_RIGHT( 10.0f )
+			[
+				SNew(SFilePathPicker)
+				.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
+				.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+				.BrowseDirectory(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN))
+				.BrowseTitle(LOCTEXT("LfsBrowseTitle", "Select Git LFS executable"))
+				.FilePath(this, &Self::GetLfsBinaryPathString)
+				.FileTypeFilter(FileFilterText)
+				.OnPathPicked(this, &Self::OnLfsBinaryPathPicked)
+			]
+			+SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 10)
+			[
+				SNew(SButton)
+				.Text_Lambda([this]()
+				{
+					return GetLfsBinaryPathString().IsEmpty() ? LOCTEXT("BundledLfs", "Bundled") : LOCTEXT("UseBundledLfs", "Use Bundled");
+				})
+				.IsEnabled_Lambda([this]() { return !GetLfsBinaryPathString().IsEmpty(); })
+				.OnClicked_Lambda([this]() { OnLfsBinaryPathPicked(FString()); return FReply::Handled(); })
 			]
 		]
 		// Repository Root
@@ -600,6 +632,29 @@ SAmethystGitSourceControlSettings::~SAmethystGitSourceControlSettings()
 	RemoveInProgressNotification();
 }
 
+FString SAmethystGitSourceControlSettings::GetLfsBinaryPathString() const
+{
+	return FAmethystGitSourceControlModule::Get().AccessSettings().GetLfsBinaryPath();
+}
+
+void SAmethystGitSourceControlSettings::OnLfsBinaryPathPicked(const FString& PickedPath) const
+{
+	FString Path = PickedPath.TrimStartAndEnd().TrimQuotes();
+	if (!Path.IsEmpty())
+	{
+		FPaths::NormalizeFilename(Path);
+		if (FPaths::IsRelative(Path) || !FPaths::FileExists(Path))
+		{
+			FNotificationInfo Info(LOCTEXT("InvalidLfsPath", "Select an existing Git LFS executable using its full path."));
+			FSlateNotificationManager::Get().AddNotification(Info);
+			return;
+		}
+	}
+	auto& Settings = FAmethystGitSourceControlModule::Get().AccessSettings();
+	Settings.SetLfsBinaryPath(Path);
+	Settings.SaveSettings();
+}
+
 FString SAmethystGitSourceControlSettings::GetBinaryPathString() const
 {
 	const FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
@@ -734,15 +789,21 @@ FReply SAmethystGitSourceControlSettings::OnClickedInitializeGitRepository()
 		}
 		if(bAutoCreateGitAttributes)
 		{
-			// 2.c. Synchronous (very quick) "lfs install" operation: needs only to be run once by user
-			AmethystGitSourceControlUtils::RunCommand(TEXT("install"), PathToGitBinary, PathToProjectDir, FAmethystGitSourceControlModule::GetEmptyStringArray(), FAmethystGitSourceControlModule::GetEmptyStringArray(), InfoMessages, ErrorMessages);
+			// Keep installation local to the repository being initialized.
+			if (!AmethystGitSourceControlUtils::RunLFSCommand(TEXT("install"), PathToProjectDir, PathToGitBinary,
+				{ TEXT("--local") }, {}, InfoMessages, ErrorMessages))
+			{
+				FNotificationInfo Info(FText::FromString(FString::Join(ErrorMessages, TEXT("\n"))));
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return FReply::Handled();
+			}
 
 			// 2.d. Create a ".gitattributes" file to enable Git LFS (Large File System) for the whole "Content/" subdir
 			const FString GitAttributesFilename = FPaths::Combine(FPaths::ProjectDir(), TEXT(".gitattributes"));
 			FString GitAttributesContent;
 			if (AmethystGitSourceControl.GetProvider().UsesCheckout())
 			{
-				// Git LFS 2.x File Locking mechanism
+				// Git LFS file locking
 				GitAttributesContent = TEXT("Content/** filter=lfs diff=lfs merge=lfs -text lockable\n");
 			}
 			else

@@ -26,7 +26,7 @@ bool FAmethystRevertLocksTest::RunTest(const FString& Parameters)
 	const TArray<FString> Files = { Mine, Other };
 	TMap<FString, FString> Locks;
 	const TArray<FString> Rows = {
-		TEXT("O Content/My Asset.uasset\tFixture\tID:A-1"),
+		TEXT("O Content/My Asset.uasset     \tFixture\tID:A-1"),
 		TEXT("O Content/Unrelated.uasset\tFixture\tID:2"),
 		TEXT("  Content/Other.uasset\tFixture\tID:3")
 	};

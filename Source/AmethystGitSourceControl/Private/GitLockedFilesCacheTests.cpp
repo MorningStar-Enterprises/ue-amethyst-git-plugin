@@ -43,6 +43,9 @@ bool FAmethystLockOrderingTest::RunTest(const FString& Parameters)
 
 	const uint64 BeforeCheckout = Cache.BeginRefresh(Sub);
 	Cache.AddLockedFile(Sub, File, User);
+	TestTrue(TEXT("Managed unlock for this owner"), Cache.HasOwner(Sub, File, User));
+	TestFalse(TEXT("Other owner keeps native permissions"), Cache.HasOwner(Sub, File, TEXT("Other")));
+	TestFalse(TEXT("Other repository keeps native permissions"), Cache.HasOwner(Root, File, User));
 	TestFalse(TEXT("Delayed refresh cannot undo checkout"), Cache.Publish(Sub, BeforeCheckout, FDateTime(2), Locks));
 	TestEqual(TEXT("Checkout remains visible"), Locks.FindRef(File), User);
 

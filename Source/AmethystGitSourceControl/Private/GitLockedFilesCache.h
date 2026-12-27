@@ -33,6 +33,8 @@ public:
 	void Invalidate(const FString& Root);
 
 	void AddLockedFile(const FString& Root, const FString& File, const FString& User);
+	/** Test ownership without copying the entire repository lock list. */
+	bool HasOwner(const FString& Root, const FString& File, const FString& User) const;
 	void RemoveLockedFile(const FString& Root, const FString& File);
 
 private:

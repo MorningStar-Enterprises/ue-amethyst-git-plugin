@@ -37,6 +37,8 @@ private:
 
 	/** Delegates to get Git binary path from/to settings */
 	FString GetBinaryPathString() const;
+	FString GetLfsBinaryPathString() const;
+	void OnLfsBinaryPathPicked(const FString& PickedPath) const;
 	void OnBinaryPathPicked(const FString & PickedPath) const;
 
 	/** Delegate to get repository root, user name and email from provider */

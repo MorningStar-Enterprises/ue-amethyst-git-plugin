@@ -40,6 +40,12 @@ bool AmethystGitSourceControlUtils::ParseRevertLocks(const FString& Root, const 
 				return false;
 			}
 		}
+		// The official client pads the path column to the longest entry in the listing.
+		Path.TrimEndInline();
+		if (Path.IsEmpty())
+		{
+			return false;
+		}
 		const FString File = FPaths::ConvertRelativePathToFull(Root, Path);
 		if (!FPaths::IsUnderDirectory(File, Root) || SeenPaths.Contains(File))
 		{

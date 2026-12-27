@@ -79,6 +79,14 @@ void FGitLockedFilesCache::AddLockedFile(const FString& Root, const FString& Fil
 	DispatchChanges();
 }
 
+bool FGitLockedFilesCache::HasOwner(const FString& Root, const FString& File, const FString& User) const
+{
+	FReadScopeLock Guard(Mutex);
+	const FRepository* Repo = Repositories.Find(Root);
+	const FString* Owner = Repo ? Repo->Locks.Find(File) : nullptr;
+	return Owner && *Owner == User;
+}
+
 void FGitLockedFilesCache::RemoveLockedFile(const FString& Root, const FString& File)
 {
 	{

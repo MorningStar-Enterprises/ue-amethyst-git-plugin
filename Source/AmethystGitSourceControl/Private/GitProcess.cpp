@@ -173,10 +173,10 @@ bool Run(const FString& Binary, const FString& Arguments, const FString& Command
 }
 
 bool RunText(const FString& Binary, const FString& Arguments, const FString& Command, int32& OutReturnCode,
-	FString& OutResults, FString& OutErrors)
+	FString& OutResults, FString& OutErrors, const TCHAR* WorkingDirectory)
 {
 	TArray<uint8> Bytes;
-	const bool bCompleted = Run(Binary, Arguments, Command, OutReturnCode, Bytes, OutErrors);
+	const bool bCompleted = Run(Binary, Arguments, Command, OutReturnCode, Bytes, OutErrors, WorkingDirectory);
 	OutResults = Decode(Bytes);
 	return bCompleted;
 }

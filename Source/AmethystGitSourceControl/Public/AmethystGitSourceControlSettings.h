@@ -17,6 +17,10 @@ public:
 	/** Set the Git Binary Path */
 	bool SetBinaryPath(const FString& InString);
 
+	/** An empty override selects the bundled Git LFS executable for this platform. */
+	FString GetLfsBinaryPath() const;
+	void SetLfsBinaryPath(const FString& Path);
+
 	/** Tell if using the Git LFS file Locking workflow */
 	bool IsUsingGitLfsLocking() const;
 
@@ -41,6 +45,7 @@ private:
 
 	/** Git binary path */
 	FString BinaryPath;
+	FString LfsBinaryPath;
 
 	/** Tells if using the Git LFS file Locking workflow */
 	bool bUsingGitLfsLocking = true;

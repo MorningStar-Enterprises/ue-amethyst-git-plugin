@@ -138,7 +138,7 @@ bool FGitCheckOutWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 	if (bSuccess)
 	{
 		TArray<FString> AbsoluteFiles;
-		for (const auto& RelativeFile : RelativeFiles)
+		for (const auto& RelativeFile : LockableRelativeFiles)
 		{
 			FString AbsoluteFile = FPaths::Combine(InCommand.PathToGitRoot, RelativeFile);
 			FPaths::NormalizeFilename(AbsoluteFile);
@@ -556,7 +556,7 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 	{
 		TArray<FString> UnlockErrors;
 		if (RunLFSCommand(TEXT("unlock"), Root, Command.PathToGitBinary, { TEXT("--id=") + Lock.Value }, {},
-			Command.ResultInfo.InfoMessages, UnlockErrors))
+			Command.ResultInfo.InfoMessages, UnlockErrors, Lock.Key))
 		{
 			Cache.RemoveLockedFile(Root, Lock.Key);
 		}

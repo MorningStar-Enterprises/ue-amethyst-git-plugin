@@ -13,5 +13,5 @@ namespace AmethystGitProcess
 
 	/** Decode stdout only after the last chunk so split UTF-8 sequences survive pipe reads. */
 	bool RunText(const FString& Binary, const FString& Arguments, const FString& Command, int32& OutReturnCode,
-		FString& OutResults, FString& OutErrors);
+		FString& OutResults, FString& OutErrors, const TCHAR* WorkingDirectory = nullptr);
 }

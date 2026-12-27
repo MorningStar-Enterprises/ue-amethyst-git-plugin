@@ -40,7 +40,13 @@ namespace
 	/** An explicit history request may hydrate one object without changing checkout or repository settings. */
 	bool HydrateHistoryFile(const FString& Git, const FString& Root, const FString& Object, TArray<uint8>& Bytes)
 	{
-		const FString Args = TEXT("-c \"filter.lfs.process=unset GIT_LFS_SKIP_SMUDGE; git-lfs filter-process\" ")
+		const FString Lfs = AmethystGitSourceControlUtils::GetLfsExecutable();
+		if (Lfs.IsEmpty())
+		{
+			return false;
+		}
+		const FString Args = TEXT("-c \"filter.lfs.process=unset GIT_LFS_SKIP_SMUDGE; exec ")
+			+ AmethystGitSourceControlUtils::QuoteLfsExecutable(Lfs) + TEXT(" filter-process\" ")
 			TEXT("-c filter.lfs.required=true -c lfs.skipdownloaderrors=false -c lfs.transfer.maxretries=1 -c lfs.fetchinclude= -c lfs.fetchexclude= ")
 			TEXT("cat-file --filters \"") + Object + TEXT("\"");
 		int32 Code = -1;

@@ -832,41 +832,134 @@ bool RunCommand(const FString& InCommand, const FString& InPathToGitBinary, cons
 	return bResult;
 }
 
-#ifndef GIT_USE_CUSTOM_LFS
-#define GIT_USE_CUSTOM_LFS 1
-#endif
-
-bool RunLFSCommand(const FString& InCommand, const FString& InRepositoryRoot, const FString& GitBinaryFallback, const TArray<FString>& InParameters, const TArray<FString>& InFiles,
-				   TArray<FString>& OutResults, TArray<FString>& OutErrorMessages)
+FString GetLfsExecutable()
 {
-	FString Command = InCommand;
-#if GIT_USE_CUSTOM_LFS
-	FString BaseDir = IPluginManager::Get().FindPlugin("AmethystGitSourceControl")->GetBaseDir();
+	const auto* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+	if (!Module)
+	{
+		return {};
+	}
+	FString Path = Module->AccessSettings().GetLfsBinaryPath();
+	if (Path.IsEmpty())
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("AmethystGitSourceControl"));
+		if (!Plugin)
+		{
+			return {};
+		}
 #if PLATFORM_WINDOWS
-	FString LFSLockBinary = FString::Printf(TEXT("%s/git-lfs.exe"), *BaseDir);
+		Path = Plugin->GetBaseDir() / TEXT("git-lfs.exe");
+#elif PLATFORM_MAC && PLATFORM_CPU_ARM_FAMILY
+		Path = Plugin->GetBaseDir() / TEXT("git-lfs-mac-arm64");
 #elif PLATFORM_MAC
-#if ENGINE_MAJOR_VERSION >= 5
-#if PLATFORM_MAC_ARM64
-	FString LFSLockBinary = FString::Printf(TEXT("%s/git-lfs-mac-arm64"), *BaseDir);
-#else
-	FString LFSLockBinary = FString::Printf(TEXT("%s/git-lfs-mac-amd64"), *BaseDir);
-#endif
-#else
-	FString LFSLockBinary = FString::Printf(TEXT("%s/git-lfs-mac-amd64"), *BaseDir);
-#endif
+		Path = Plugin->GetBaseDir() / TEXT("git-lfs-mac-amd64");
 #elif PLATFORM_LINUX
-	FString LFSLockBinary = FString::Printf(TEXT("%s/git-lfs"), *BaseDir);
+		Path = Plugin->GetBaseDir() / TEXT("git-lfs");
 #else
-	ensureMsgf(false, TEXT("Unhandled platform for LFS binary!"));
-	const FString& LFSLockBinary = GitBinaryFallback;
-	Command = TEXT("lfs ") + Command;
+		return {};
 #endif
-#else
-	const FString& LFSLockBinary = GitBinaryFallback;
-	Command = TEXT("lfs ") + Command;
-#endif
+		Path = FPaths::ConvertRelativePathToFull(Path);
+	}
 
-	return AmethystGitSourceControlUtils::RunCommand(Command, LFSLockBinary, InRepositoryRoot, InParameters, InFiles, OutResults, OutErrorMessages);
+	FPaths::NormalizeFilename(Path);
+	if (FPaths::IsRelative(Path) || Path.Contains(TEXT("\"")) || Path.Contains(TEXT("\n")) || Path.Contains(TEXT("\r"))
+		|| !FPaths::FileExists(Path))
+	{
+		UE_LOG(LogSourceControl, Warning, TEXT("Git LFS executable not found or invalid: %s"), *Path);
+		return {};
+	}
+	return Path;
+}
+
+FString QuoteLfsExecutable(const FString& Path)
+{
+	// Git evaluates filter and alias definitions with its POSIX shell, including on Windows.
+	return TEXT("'") + Path.Replace(TEXT("'"), TEXT("'\\''")) + TEXT("'");
+}
+
+bool RunLFSCommand(const FString& InCommand, const FString& InRepositoryRoot, const FString& GitBinary,
+	const TArray<FString>& InParameters, const TArray<FString>& InFiles, TArray<FString>& OutResults,
+	TArray<FString>& OutErrorMessages, const FString& VerifiedFile)
+{
+	const FString Lfs = GetLfsExecutable();
+	if (Lfs.IsEmpty() || InRepositoryRoot.IsEmpty())
+	{
+		OutErrorMessages.Add(TEXT("Check the repository and Git LFS Path in revision control settings."));
+		return false;
+	}
+	const FString Root = FPaths::ConvertRelativePathToFull(InRepositoryRoot);
+	FString Prefix = InCommand;
+	FString Binary = Lfs;
+	if (InCommand == TEXT("unlock") && !GitBinary.IsEmpty())
+	{
+		// Only bypass the LFS attribute scan when RemoveLockedFile will restore permissions.
+		// A cache miss leaves the official client's own read-only handling intact.
+		const auto* Module = FAmethystGitSourceControlModule::GetThreadSafe();
+		const FString User = Module ? Module->GetProvider().GetLockUser() : FString();
+		const auto Managed = [&](const FString& File)
+		{
+			return !User.IsEmpty() && FGitLockedFilesCache::Get().HasOwner(InRepositoryRoot, File, User);
+		};
+		const bool bManaged = InFiles.IsEmpty() ? !VerifiedFile.IsEmpty() && Managed(VerifiedFile)
+			: !InFiles.ContainsByPredicate([&](const FString& File) { return !Managed(Root / File); });
+		if (bManaged)
+		{
+			// Scope -c to Git, never git-lfs. The alias forwards the original argv unchanged.
+			Binary = GitBinary;
+			Prefix = TEXT("-c lfs.setlockablereadonly=false -c \"alias.amethyst-lfs=!exec ")
+				+ QuoteLfsExecutable(Lfs) + TEXT("\" amethyst-lfs unlock");
+		}
+	}
+	for (const FString& Parameter : InParameters)
+	{
+		Prefix += TEXT(" ") + Parameter;
+	}
+	int32 Index = 0;
+	do
+	{
+		FString Arguments = Prefix;
+		if (Index < InFiles.Num())
+		{
+			Arguments += TEXT(" --");
+		}
+		const int32 End = FMath::Min(Index + AmethystGitSourceControlConstants::MaxFilesPerBatch, InFiles.Num());
+		while (Index < End)
+		{
+			const FString& File = InFiles[Index++];
+			if (File.Contains(TEXT("\"")) || File.Contains(TEXT("\n")) || File.Contains(TEXT("\r")))
+			{
+				OutErrorMessages.Add(TEXT("Invalid Git LFS path."));
+				return false;
+			}
+			Arguments += TEXT(" \"") + File + TEXT("\"");
+		}
+		int32 Code = -1;
+		FString Output, Errors;
+		// Git LFS resolves the repository from its working directory. It does not accept Git's -C.
+		const bool bRan = AmethystGitProcess::RunText(Binary, Arguments, InCommand, Code, Output, Errors, *Root);
+		TArray<FString> Lines;
+		Output.ParseIntoArrayLines(Lines);
+		OutResults.Append(Lines);
+		Errors.ParseIntoArrayLines(Lines);
+		if (!bRan || Code != 0)
+		{
+			OutErrorMessages.Append(Lines);
+			if (Lines.IsEmpty() && !FAmethystGitSourceControlCommand::IsQueryCanceled())
+			{
+				OutErrorMessages.Add(FString::Printf(TEXT("Git LFS %s failed (exit %d)."), *InCommand, Code));
+			}
+			if (InCommand == TEXT("lock") || InCommand == TEXT("unlock"))
+			{
+				FGitLockedFilesCache::Get().Invalidate(InRepositoryRoot);
+			}
+			return false;
+		}
+		if (InCommand != TEXT("locks"))
+		{
+			OutResults.Append(Lines);
+		}
+	} while (Index < InFiles.Num());
+	return true;
 }
 
 // Run a Git "commit" command by batches

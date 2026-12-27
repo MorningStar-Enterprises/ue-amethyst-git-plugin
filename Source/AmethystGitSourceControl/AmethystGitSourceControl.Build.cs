@@ -30,6 +30,7 @@ public class AmethystGitSourceControl : ModuleRules
 			PrivateDependencyModuleNames.Add("ToolMenus");
 		}
 
+		RuntimeDependencies.Add("$(PluginDir)/Resources/GitLFS-LICENSE.md");
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			RuntimeDependencies.Add("$(PluginDir)/git-lfs.exe");

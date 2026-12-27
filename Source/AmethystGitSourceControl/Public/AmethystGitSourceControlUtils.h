@@ -325,7 +325,16 @@ TArray<FString> AbsoluteFilenames(const TArray<FString>& InFileNames, const FStr
  */
 void RemoveRedundantErrors(FAmethystGitSourceControlCommand& InCommand, const FString& InFilter);
 
-	bool RunLFSCommand(const FString& InCommand, const FString& InRepositoryRoot, const FString& GitBinaryFallback, const TArray<FString>& InParameters, const TArray<FString>& InFiles, TArray<FString>& OutResults, TArray<FString>& OutErrorMessages);
+/** Resolve the selected client. An invalid override must never silently switch clients. */
+FString GetLfsExecutable();
+
+/** Quote a validated absolute executable path for a Git shell command. */
+FString QuoteLfsExecutable(const FString& Path);
+
+/** Run a command in its owning worktree. VerifiedFile identifies an unlock by verified ID. */
+bool RunLFSCommand(const FString& InCommand, const FString& InRepositoryRoot, const FString& GitBinary,
+	const TArray<FString>& InParameters, const TArray<FString>& InFiles, TArray<FString>& OutResults,
+	TArray<FString>& OutErrorMessages, const FString& VerifiedFile = FString());
 
 /**
  * Helper function for various commands to update cached states.
