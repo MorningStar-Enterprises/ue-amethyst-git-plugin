@@ -33,6 +33,11 @@
 #include "Runtime/Launch/Resources/Version.h"
 #if ENGINE_MAJOR_VERSION == 5
 #include "UObject/ObjectSaveContext.h"
+#include "GitConflictStages.h"
+#include "Misc/PackageName.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
 #endif
 
 #include "UObject/Package.h"
@@ -67,7 +72,16 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 #if ENGINE_MAJOR_VERSION == 5
 	if (!SavedHandle.IsValid())
 	{
-		SavedHandle = UPackage::PackageSavedWithContextEvent.AddStatic(&AmethystGitSourceControlUtils::UpdateFileStagingOnSaved);
+		SavedHandle = UPackage::PackageSavedWithContextEvent.AddLambda(
+			[this](const FString& Filename, UPackage* Package, FObjectPostSaveContext Context)
+			{
+				if (IsInGameThread() && Context.SaveSucceeded() && !Context.IsCooking() && !Context.IsProceduralSave()
+					&& !(Context.GetSaveFlags() & SAVE_FromAutosave) && CompleteMergeSave(Filename, Package))
+				{
+					return;
+				}
+				AmethystGitSourceControlUtils::UpdateFileStagingOnSaved(Filename, Package, Context);
+			});
 	}
 #endif
 	if (!RenamedHandle.IsValid())
@@ -261,6 +275,7 @@ void FAmethystGitSourceControlProvider::Close()
 #if ENGINE_MAJOR_VERSION == 5
 	UPackage::PackageSavedWithContextEvent.Remove(SavedHandle);
 	SavedHandle.Reset();
+	PendingMergeSave.Reset();
 #endif
 	if (FAssetRegistryModule* Registry = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
 	{
@@ -536,6 +551,18 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 		return ECommandResult::Succeeded;
 	}
 
+#if ENGINE_MAJOR_VERSION == 5
+	if (InOperation->GetName() == "Resolve" && InConcurrency == EConcurrency::Synchronous
+		&& IsInGameThread() && !bCompletingMergeSave && AbsoluteFiles.Num() == 1)
+	{
+		if (const auto Result = TryDeferMergeResolve(AbsoluteFiles[0], Command->PathToRepositoryRoot))
+		{
+			delete Command;
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, Result.GetValue());
+			return Result.GetValue();
+		}
+	}
+#endif
 	Command->Files = AbsoluteFiles;
 	Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 
@@ -770,8 +797,81 @@ bool FAmethystGitSourceControlProvider::CanAutoFetch(double Now, bool bCommandle
 		&& NextFetchTime > 0.0 && Now >= NextFetchTime && CommandQueue.IsEmpty() && !Initialization.IsValid();
 }
 
+#if ENGINE_MAJOR_VERSION == 5
+TOptional<ECommandResult::Type> FAmethystGitSourceControlProvider::TryDeferMergeResolve(const FString& File, const FString& Root)
+{
+	// SBlueprintMerge requests Resolve before PromptForCheckoutAndSave. Staging
+	// here would resolve the index to the old working copy, even if saving fails.
+	if (!FSlateApplication::IsInitialized() || !GetStateInternal(File)->IsConflicted())
+	{
+		return {};
+	}
+	const auto Tab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId("MergeTool"));
+	FString PackageName;
+	if (!Tab || Tab != FGlobalTabmanager::Get()->GetActiveTab() || Tab->GetContent()->GetType() != FName("SBlueprintMerge")
+		|| !FPackageName::TryConvertFilenameToLongPackageName(File, PackageName))
+	{
+		return {};
+	}
+	UPackage* Package = FindPackage(nullptr, *PackageName);
+	const UObject* Asset = Package ? Package->FindAssetInPackage() : nullptr;
+	const UClass* BlueprintClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.Blueprint"));
+	if (!Asset || !BlueprintClass || !Asset->IsA(BlueprintClass))
+	{
+		return {};
+	}
+
+	PendingMergeSave.Reset();
+	auto Pending = MakeShared<FGitPendingMergeSave>();
+	Pending->File = File;
+	Pending->Root = Root;
+	Pending->Package = Package;
+	Pending->Frame = GFrameCounter;
+	if (!AmethystGitSourceControlUtils::ReadConflictStages(GetGitBinaryPath(), Root, File, Pending->Stages))
+	{
+		UE_LOG(LogSourceControl, Error, TEXT("Cannot verify the Git conflict for '%s'. Leaving the index untouched."), *File);
+		return ECommandResult::Failed;
+	}
+	PendingMergeSave = MoveTemp(Pending);
+	return ECommandResult::Succeeded;
+}
+
+bool FAmethystGitSourceControlProvider::CompleteMergeSave(const FString& Filename, UPackage* Package)
+{
+	if (!PendingMergeSave || !PendingMergeSave->Matches(Filename, Package, GFrameCounter))
+	{
+		return false;
+	}
+
+	// Consume before invoking the regular worker. Never stage a newer conflict
+	// or an unrelated edit after cancellation, provider shutdown or a failed save.
+	const auto Pending = MoveTemp(PendingMergeSave);
+	AmethystGitSourceControlUtils::FGitConflictStages Current;
+	if (!AmethystGitSourceControlUtils::ReadConflictStages(GetGitBinaryPath(), Pending->Root, Pending->File, Current)
+		|| !Pending->IsUnchanged(Current))
+	{
+		UE_LOG(LogSourceControl, Error, TEXT("Git conflict changed while saving '%s'. Review the index before resolving."), *Filename);
+		return true;
+	}
+
+	TGuardValue<bool> Completing(bCompletingMergeSave, true);
+	ISourceControlProvider& Provider = *this;
+	if (Provider.Execute(ISourceControlOperation::Create<FResolve>(), Pending->File, EConcurrency::Synchronous) != ECommandResult::Succeeded)
+	{
+		UE_LOG(LogSourceControl, Error, TEXT("Could not stage merged Blueprint '%s'. Check the Git index."), *Filename);
+	}
+	return true;
+}
+#endif
+
 void FAmethystGitSourceControlProvider::Tick()
 {
+#if ENGINE_MAJOR_VERSION == 5
+	if (PendingMergeSave && PendingMergeSave->Frame != GFrameCounter)
+	{
+		PendingMergeSave.Reset();
+	}
+#endif
 	if (bClosing)
 	{
 		return;

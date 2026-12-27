@@ -4,6 +4,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
 
 namespace AmethystGitSourceControlUtils
 {
@@ -31,3 +33,25 @@ namespace AmethystGitSourceControlUtils
 	/** Extract filtered binary content without mixing Git diagnostics into the payload. */
 	bool ReadRevisionBytes(const FString& Git, const FString& Root, const FString& Object, const FString& FilterPath, TArray<uint8>& OutBytes);
 }
+
+/** One Blueprint merge, bound to the original package, path and unmerged index entries. */
+struct FGitPendingMergeSave
+{
+	FString File;
+	FString Root;
+	TWeakObjectPtr<UPackage> Package;
+	uint64 Frame = 0;
+	AmethystGitSourceControlUtils::FGitConflictStages Stages;
+
+	bool Matches(const FString& SavedFile, const UPackage* SavedPackage, uint64 SavedFrame) const
+	{
+		return Frame == SavedFrame && SavedPackage && Package.Get() == SavedPackage
+			&& FPaths::IsSamePath(File, SavedFile);
+	}
+
+	bool IsUnchanged(const AmethystGitSourceControlUtils::FGitConflictStages& Current) const
+	{
+		return Stages.Filename.Equals(Current.Filename, ESearchCase::CaseSensitive)
+			&& Stages.BaseId == Current.BaseId && Stages.OursId == Current.OursId && Stages.TheirsId == Current.TheirsId;
+	}
+};

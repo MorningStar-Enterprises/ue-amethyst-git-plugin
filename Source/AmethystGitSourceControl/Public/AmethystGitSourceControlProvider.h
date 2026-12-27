@@ -337,6 +337,11 @@ private:
 	TAtomic<bool> bClosing{false};
 	double NextFetchTime = 0.0;
 	FDelegateHandle PreExitHandle;
+	/** Only valid during the synchronous Blueprint merge and its immediate save. */
+	TSharedPtr<struct FGitPendingMergeSave> PendingMergeSave;
+	bool bCompletingMergeSave = false;
+	TOptional<ECommandResult::Type> TryDeferMergeResolve(const FString& File, const FString& Root);
+	bool CompleteMergeSave(const FString& Filename, UPackage* Package);
 	FDelegateHandle SavedHandle;
 	FDelegateHandle RenamedHandle;
 };

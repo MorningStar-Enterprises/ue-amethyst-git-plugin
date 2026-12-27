@@ -56,6 +56,32 @@ bool FAmethystConflictStagesTest::RunTest(const FString& Parameters)
 }
 
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystMergeSaveTest, "Amethyst.Git.Conflict.MergeSave",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystMergeSaveTest::RunTest(const FString& Parameters)
+{
+	FGitPendingMergeSave Pending;
+	Pending.Package = GetTransientPackage();
+	Pending.File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir(), TEXT("BP_Merge.uasset"));
+	Pending.Frame = 100;
+	Pending.Stages = { TEXT("Content/BP_Merge.uasset"), FString::ChrN(40, 'a'), FString::ChrN(40, 'b'), FString::ChrN(40, 'c') };
+
+	TestTrue(TEXT("Immediate save of the merge target"), Pending.Matches(Pending.File, GetTransientPackage(), 100));
+	TestFalse(TEXT("Unrelated package"), Pending.Matches(Pending.File, nullptr, 100));
+	TestFalse(TEXT("Backup path"), Pending.Matches(Pending.File + TEXT(".bak"), GetTransientPackage(), 100));
+	TestFalse(TEXT("Later save after cancellation"), Pending.Matches(Pending.File, GetTransientPackage(), 101));
+	TestTrue(TEXT("Original conflict"), Pending.IsUnchanged(Pending.Stages));
+	auto Changed = Pending.Stages;
+	Changed.OursId = FString::ChrN(40, 'd');
+	TestFalse(TEXT("Replaced working revision"), Pending.IsUnchanged(Changed));
+	Changed = Pending.Stages;
+	Changed.TheirsId = FString::ChrN(40, 'e');
+	TestFalse(TEXT("Replaced incoming revision"), Pending.IsUnchanged(Changed));
+	TestFalse(TEXT("Conflict already resolved"), Pending.IsUnchanged({}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictRequestTest, "Amethyst.Git.Conflict.DownloadRequest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
