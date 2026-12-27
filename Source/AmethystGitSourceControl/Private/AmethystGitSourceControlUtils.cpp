@@ -1830,7 +1830,7 @@ bool UpdateChangelistStateByCommand()
 	
 // Run a batch of Git "status" command to update status of given files and/or directories.
 bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const bool InUsingLfsLocking, const TArray<FString>& InFiles,
-					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates)
+					 TArray<FString>& OutErrorMessages, TMap<FString, FAmethystGitSourceControlState>& OutStates, bool bRefreshChangelists)
 {
 	TArray<FString> StatusFiles = InFiles;
 	const FString StatusRepositoryRoot = ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
@@ -1866,7 +1866,10 @@ bool RunUpdateStatus(const FString& InPathToGitBinary, const FString& InReposito
 	}
 
 #if ENGINE_MAJOR_VERSION == 5
-	UpdateChangelistStateByCommand();
+	if (bRefreshChangelists)
+	{
+		UpdateChangelistStateByCommand();
+	}
 #endif
 
 	CheckRemote(InPathToGitBinary, StatusRepositoryRoot, RepoFiles, OutErrorMessages, OutStates);

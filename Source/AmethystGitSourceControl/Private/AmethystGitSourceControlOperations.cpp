@@ -6,6 +6,8 @@
 #include "AmethystGitSourceControlOperations.h"
 #include "GitLockedFilesCache.h"
 #include "GitSubmittedLocks.h"
+#include "GitRevertLocks.h"
+#include "AmethystGitSourceControlChangelistState.h"
 
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -518,6 +520,45 @@ void GroupFileCommandsForRevert(const TArray<FString>& InFiles, TArray<FString>&
 	}
 }
 
+/** Unlock only verified IDs. A replacement lock at the same path belongs to a different operation. */
+static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, const TArray<FString>& Files)
+{
+	using namespace AmethystGitSourceControlUtils;
+	const FString& Root = Command.PathToGitRoot;
+	TArray<FString> Rows;
+	TMap<FString, FString> Owned;
+	auto& Errors = Command.ResultInfo.ErrorMessages;
+	auto& Cache = FGitLockedFilesCache::Get();
+	// Git LFS 3.3.0 can return an empty JSON list and exit 0 on HTTP 403.
+	// The verified text listing propagates the failure and reports authenticated ownership.
+	if (!RunLFSCommand(TEXT("locks"), Root, Command.PathToGitBinary, { TEXT("--verify") }, {}, Rows, Errors)
+		|| !ParseRevertLocks(Root, Files, Rows, Owned))
+	{
+		Cache.Invalidate(Root);
+		Errors.Add(TEXT("Local revert completed, but Git LFS ownership could not be verified. Check git lfs locks."));
+		return false;
+	}
+
+	bool bSuccess = true;
+	for (const auto& Lock : Owned)
+	{
+		TArray<FString> UnlockErrors;
+		if (RunLFSCommand(TEXT("unlock"), Root, Command.PathToGitBinary, { TEXT("--id=") + Lock.Value }, {},
+			Command.ResultInfo.InfoMessages, UnlockErrors))
+		{
+			Cache.RemoveLockedFile(Root, Lock.Key);
+		}
+		else
+		{
+			Errors.Append(UnlockErrors);
+			Errors.Add(FString::Printf(TEXT("Reverted '%s' locally, but Git LFS could not release its lock."), *Lock.Key));
+			bSuccess = false;
+		}
+	}
+	Cache.Invalidate(Root);
+	return bSuccess;
+}
+
 FName FGitRevertWorker::GetName() const
 {
 	return "Revert";
@@ -549,13 +590,21 @@ bool FGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 		GroupFileCommandsForRevert(InCommand.Files, FilesToRemove, FilesToCheckout, FilesToReset, FilesToDelete);
 
 		// Verify we haven't missed performing an operation on any file passed on for revert
-		ensure(FilesToRemove.Num() + FilesToCheckout.Num() + FilesToReset.Num() == InCommand.Files.Num());
+		if (FilesToRemove.Num() + FilesToCheckout.Num() + FilesToReset.Num() != InCommand.Files.Num())
+		{
+			InCommand.ResultInfo.ErrorMessages.Add(TEXT("Cannot determine the revert action for every requested file. Refresh revision control status."));
+			return false;
+		}
 
 		for (const FString& FileName : FilesToDelete)
 		{
 			bool RequireExists = true;
 			bool EvenReadOnly = true;
-			IFileManager::Get().Delete(*FileName, RequireExists, EvenReadOnly);
+			if (!IFileManager::Get().Delete(*FileName, RequireExists, EvenReadOnly))
+			{
+				InCommand.ResultInfo.ErrorMessages.Add(FString::Printf(TEXT("Could not remove '%s' during revert."), *FileName));
+				return false;
+			}
 		}
 		if (FilesToReset.Num() > 0)
 		{
@@ -579,41 +628,58 @@ bool FGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 	// This is all the files we "asked" to revert, in the case of InCommand.Files everything *should* be changed
 	// in the case where we didn't pass in any files, we ran a revert on the repository root, so we should refresh everything
 	const TArray<FString>& RequestedReverts = bRevertAll ? FAmethystGitSourceControlModule::Get().GetProvider().GetFilesInCache() : InCommand.Files;
-	if (InCommand.bUsingGitLfsLocking)
+	if (RequestedReverts.IsEmpty())
 	{
-		// unlock files: execute the LFS command on relative filenames
-		TArray<FString> LockedFiles;
-		AmethystGitSourceControlUtils::GetLockedFiles(RequestedReverts, LockedFiles);
-		if (LockedFiles.Num() > 0)
-		{
-			const TArray<FString>& RelativeFiles = AmethystGitSourceControlUtils::RelativeFilenames(LockedFiles, InCommand.PathToGitRoot);
-			InCommand.bCommandSuccessful &= AmethystGitSourceControlUtils::RunLFSCommand(TEXT("unlock"), InCommand.PathToGitRoot, InCommand.PathToGitBinary, FAmethystGitSourceControlModule::GetEmptyStringArray(), RelativeFiles,
-																				 InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
-			if (InCommand.bCommandSuccessful)
-			{
-				for (const auto& File : LockedFiles)
-				{
-					FGitLockedFilesCache::Get().RemoveLockedFile(InCommand.PathToGitRoot, File);
-				}
-			}
-		}
+		// Revert All can finish before the editor has cached any files.
+		return InCommand.bCommandSuccessful;
+	}
+	if (InCommand.bUsingGitLfsLocking && InCommand.bCommandSuccessful)
+	{
+		InCommand.bCommandSuccessful = ReleaseRevertedLocks(InCommand, RequestedReverts);
 	}
 
 	// now update the status of our files
 	TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
-	bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, RequestedReverts, InCommand.ResultInfo.ErrorMessages, UpdatedStates);
+	TArray<FString> StatusErrors;
+	const bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot,
+		InCommand.bUsingGitLfsLocking, RequestedReverts, StatusErrors, UpdatedStates, /*bRefreshChangelists=*/false);
+	InCommand.ResultInfo.ErrorMessages.Append(StatusErrors);
 	if (bSuccess)
 	{
 		AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
 	}
 	AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
 
-	return InCommand.bCommandSuccessful;
+	return InCommand.bCommandSuccessful && bSuccess;
 }
 
 bool FGitRevertWorker::UpdateStates() const
 {
-	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+	if (!AmethystGitSourceControlUtils::UpdateCachedStates(States))
+	{
+		return false;
+	}
+#if ENGINE_MAJOR_VERSION == 5
+	// The editor keeps separate lists and per-file staging metadata. Only remove
+	// entries confirmed clean by Git, even if a subsequent LFS unlock failed.
+	auto& Provider = FAmethystGitSourceControlModule::Get().GetProvider();
+	TSet<FString> Clean;
+	for (const auto& Pair : States)
+	{
+		if (Pair.Value.TreeState == ETreeState::Unmodified || Pair.Value.TreeState == ETreeState::NotInRepo)
+		{
+			Clean.Add(Pair.Key);
+			Provider.GetStateInternal(Pair.Key)->Changelist.Reset();
+		}
+	}
+	if (!Clean.IsEmpty())
+	{
+		const auto IsClean = [&Clean](const FSourceControlStateRef& State) { return Clean.Contains(State->GetFilename()); };
+		Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist)->Files.RemoveAll(IsClean);
+		Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist)->Files.RemoveAll(IsClean);
+	}
+#endif
+	return true;
 }
 
 FName FGitSyncWorker::GetName() const

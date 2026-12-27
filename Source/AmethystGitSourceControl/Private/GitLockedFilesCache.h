@@ -29,6 +29,9 @@ public:
 	/** Publish a complete result, or return the current snapshot in InOutLocks if a newer change won. */
 	bool Publish(const FString& Root, uint64 Request, FDateTime Updated, FLocks& InOutLocks);
 
+	/** Force the next status query to refresh ownership and reject older in-flight results. */
+	void Invalidate(const FString& Root);
+
 	void AddLockedFile(const FString& Root, const FString& File, const FString& User);
 	void RemoveLockedFile(const FString& Root, const FString& File);
 

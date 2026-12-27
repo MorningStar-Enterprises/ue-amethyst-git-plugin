@@ -59,6 +59,14 @@ bool FGitLockedFilesCache::Publish(const FString& Root, uint64 Request, FDateTim
 	return true;
 }
 
+void FGitLockedFilesCache::Invalidate(const FString& Root)
+{
+	FWriteScopeLock Guard(Mutex);
+	FRepository& Repo = Repositories.FindOrAdd(Root);
+	Repo.Applied = ++Repo.Sequence;
+	Repo.LastUpdated = FDateTime::MinValue();
+}
+
 void FGitLockedFilesCache::AddLockedFile(const FString& Root, const FString& File, const FString& User)
 {
 	{
