@@ -15,6 +15,10 @@
 #include "AmethystGitSourceControlCommand.h"
 #include "AmethystGitSourceControlUtils.h"
 #include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
+#include "GitConflictStages.h"
+#include "Misc/FileHelper.h"
+#include "Memory/SharedBuffer.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -812,6 +816,77 @@ bool FGitCopyWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 bool FGitCopyWorker::UpdateStates() const
 {
 	return AmethystGitSourceControlUtils::UpdateCachedStates(States);
+}
+
+FName FGitDownloadFileWorker::GetName() const
+{
+	return "DownloadFile";
+}
+
+bool FGitDownloadFileWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	using namespace AmethystGitSourceControlUtils;
+	check(InCommand.Operation->GetName() == GetName());
+	const auto Operation = StaticCastSharedRef<FDownloadFile>(InCommand.Operation);
+	const FString Directory = Operation->GetTargetDirectory();
+	const auto Fail = [&](const FString& Reason)
+	{
+		if (Operation->ShouldLogErrors())
+		{
+			InCommand.ResultInfo.ErrorMessages.Add(Reason);
+		}
+		return false;
+	};
+
+	if (InCommand.Files.IsEmpty())
+	{
+		return Fail(TEXT("Expected a conflict file and blob ID."));
+	}
+
+	TSet<FString> Outputs;
+	for (const FString& Request : InCommand.Files)
+	{
+		FString File;
+		FString Id;
+		FGitConflictStages Stages;
+		// Check the live index, since the conflict may have changed since the UI opened.
+		if (!SplitConflictRequest(Request, File, Id)
+			|| !ReadConflictStages(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, File, Stages)
+			|| !FPaths::IsSamePath(File, InCommand.PathToRepositoryRoot / Stages.Filename)
+			|| (Id != Stages.BaseId && Id != Stages.TheirsId && Id != Stages.OursId))
+		{
+			return Fail(FString::Printf(TEXT("No matching Git conflict revision for '%s'."), *Request));
+		}
+
+		TArray<uint8> Bytes;
+		if (!ReadRevisionBytes(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, Id, Stages.Filename, Bytes))
+		{
+			return Fail(FString::Printf(TEXT("Could not extract Git conflict revision '%s'."), *Request));
+		}
+
+		if (Directory.IsEmpty())
+		{
+			Operation->__Internal_AddFileData(Request, MakeSharedBufferFromArray(MoveTemp(Bytes)));
+			continue;
+		}
+
+		// MergeUtils moves this exact filename (including #revision) to its own temporary package.
+		const FString Output = Directory / FPaths::GetCleanFilename(Request);
+		if (Outputs.Contains(Output) || !IFileManager::Get().MakeDirectory(*Directory, true))
+		{
+			return Fail(FString::Printf(TEXT("Invalid or duplicate Git conflict destination '%s'."), *Output));
+		}
+
+		const FString Temporary = FPaths::CreateTempFilename(*Directory);
+		if (!FFileHelper::SaveArrayToFile(Bytes, *Temporary)
+			|| !IFileManager::Get().Move(*Output, *Temporary, true))
+		{
+			IFileManager::Get().Delete(*Temporary);
+			return Fail(FString::Printf(TEXT("Could not write Git conflict revision to '%s'."), *Output));
+		}
+		Outputs.Add(Output);
+	}
+	return true;
 }
 
 FName FGitResolveWorker::GetName() const

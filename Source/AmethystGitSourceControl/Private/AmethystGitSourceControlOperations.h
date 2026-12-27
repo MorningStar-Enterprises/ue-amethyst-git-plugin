@@ -156,6 +156,15 @@ public:
 	TMap<const FString, FGitState> States;
 };
 
+/** Materialize a conflict revision for Unreal's merge tools without touching the working file. */
+class FGitDownloadFileWorker : public IAmethystGitSourceControlWorker
+{
+public:
+	virtual FName GetName() const override;
+	virtual bool Execute(class FAmethystGitSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override { return false; }
+};
+
 /** git add to mark a conflict as resolved */
 class FGitResolveWorker : public IAmethystGitSourceControlWorker
 {

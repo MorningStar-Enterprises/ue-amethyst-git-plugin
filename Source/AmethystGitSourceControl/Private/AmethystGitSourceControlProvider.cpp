@@ -552,7 +552,10 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute( const FSourceCo
 #if UE_BUILD_DEBUG
 		UE_LOG(LogSourceControl, Log, TEXT("ExecuteSynchronousCommand(%s)"), *InOperation->GetName().ToString());
 #endif
-		return ExecuteSynchronousCommand(*Command, InOperation->GetInProgressString(), false);
+		// A stale merge request is a local index mismatch. The worker reports the
+		// actual failure when requested, so skip the generic connection dialog.
+		const bool bSuppressResponse = InOperation->GetName() == "DownloadFile";
+		return ExecuteSynchronousCommand(*Command, InOperation->GetInProgressString(), bSuppressResponse);
 	}
 	else
 	{

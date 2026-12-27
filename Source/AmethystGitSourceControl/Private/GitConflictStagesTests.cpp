@@ -56,6 +56,30 @@ bool FAmethystConflictStagesTest::RunTest(const FString& Parameters)
 }
 
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictRequestTest, "Amethyst.Git.Conflict.DownloadRequest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystConflictRequestTest::RunTest(const FString& Parameters)
+{
+	using namespace AmethystGitSourceControlUtils;
+	const FString Path = TEXT("Content/Folder #1/Asset Name.uasset");
+	FString File;
+	FString Id;
+	for (int32 Length : { 40, 64 })
+	{
+		const FString Blob = FString::ChrN(Length, 'a');
+		TestTrue(TEXT("Full object ID"), SplitConflictRequest(Path + TEXT("#") + Blob, File, Id));
+		TestEqual(TEXT("Only the final delimiter separates the revision"), File, Path);
+		TestEqual(TEXT("Full blob ID preserved"), Id, Blob);
+	}
+	TestFalse(TEXT("Missing revision"), SplitConflictRequest(Path, File, Id));
+	TestFalse(TEXT("Missing path"), SplitConflictRequest(TEXT("#") + FString::ChrN(40, 'b'), File, Id));
+	TestFalse(TEXT("Short ID"), SplitConflictRequest(Path + TEXT("#abcdef01"), File, Id));
+	TestFalse(TEXT("Non-hex ID"), SplitConflictRequest(Path + TEXT("#") + FString::ChrN(40, 'g'), File, Id));
+	TestTrue(TEXT("Invalid input clears both outputs"), File.IsEmpty() && Id.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmethystConflictCacheTest, "Amethyst.Git.Conflict.ResolveInfo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

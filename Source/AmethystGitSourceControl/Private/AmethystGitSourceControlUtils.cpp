@@ -1116,6 +1116,34 @@ public:
 	ETreeState::Type TreeState;
 };
 
+static bool IsFullObjectId(const FString& Id)
+{
+	if (Id.Len() != 40 && Id.Len() != 64)
+	{
+		return false;
+	}
+	for (TCHAR Digit : Id)
+	{
+		if (!FChar::IsHexDigit(Digit))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool SplitConflictRequest(const FString& Request, FString& OutFile, FString& OutId)
+{
+	if (!Request.Split(TEXT("#"), &OutFile, &OutId, ESearchCase::CaseSensitive, ESearchDir::FromEnd)
+		|| OutFile.IsEmpty() || OutFile.Contains(TEXT("\"")) || !IsFullObjectId(OutId))
+	{
+		OutFile.Reset();
+		OutId.Reset();
+		return false;
+	}
+	return true;
+}
+
 bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& OutStages)
 {
 	OutStages = {};
@@ -1145,7 +1173,7 @@ bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& Out
 
 		TArray<FString> Fields;
 		Metadata.ParseIntoArray(Fields, TEXT(" "), true);
-		if (Fields.Num() != 3 || Fields[0].Len() != 6 || (Fields[1].Len() != 40 && Fields[1].Len() != 64))
+		if (Fields.Num() != 3 || Fields[0].Len() != 6 || !IsFullObjectId(Fields[1]))
 		{
 			return false;
 		}
@@ -1156,14 +1184,6 @@ bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& Out
 				return false;
 			}
 		}
-		for (TCHAR Digit : Fields[1])
-		{
-			if (!FChar::IsHexDigit(Digit))
-			{
-				return false;
-			}
-		}
-
 		if (Fields[2].Len() != 1 || Fields[2][0] < '1' || Fields[2][0] > '3')
 		{
 			return false;
@@ -1185,14 +1205,20 @@ bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& Out
 }
 
 /** Read index stages for one literal path without changing the repository's Git settings. */
-static void RunGetConflictStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, FAmethystGitSourceControlState& InOutFileState)
+bool ReadConflictStages(const FString& Git, const FString& Root, const FString& File, FGitConflictStages& OutStages)
 {
 	TArray<FString> Errors;
 	TArray<FString> Results;
+	OutStages = {};
+	return RunCommandInternal(TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), Git,
+		Root, { TEXT("--unmerged"), TEXT("--") }, { File }, Results, Errors)
+		&& ParseConflictStages(Results, OutStages);
+}
+
+static void RunGetConflictStatus(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InFile, FAmethystGitSourceControlState& InOutFileState)
+{
 	FGitConflictStages Stages;
-	if (!RunCommandInternal(TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), InPathToGitBinary,
-		InRepositoryRoot, { TEXT("--unmerged"), TEXT("--") }, { InFile }, Results, Errors) ||
-		!ParseConflictStages(Results, Stages))
+	if (!ReadConflictStages(InPathToGitBinary, InRepositoryRoot, InFile, Stages))
 	{
 		return;
 	}
@@ -1911,6 +1937,15 @@ void UpdateStateOnAssetRename(const FAssetData& InAssetData, const FString& InOl
 // Run a Git `cat-file --filters` command to dump the binary content of a revision into a file.
 bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter, const FString& InDumpFileName, const FString& InFilterPath)
 {
+	TArray<uint8> Bytes;
+	return ReadRevisionBytes(InPathToGitBinary, InRepositoryRoot, InParameter, InFilterPath, Bytes)
+		&& FFileHelper::SaveArrayToFile(Bytes, *InDumpFileName);
+}
+
+bool ReadRevisionBytes(const FString& InPathToGitBinary, const FString& InRepositoryRoot, const FString& InParameter,
+	const FString& InFilterPath, TArray<uint8>& OutBytes)
+{
+	OutBytes.Reset();
 	int32 ReturnCode = -1;
 	FString FullCommand;
 
@@ -2007,16 +2042,7 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 		FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode);
 		if (ReturnCode == 0)
 		{
-			// Save buffer into temp file
-			if (FFileHelper::SaveArrayToFile(BinaryFileContent, *InDumpFileName))
-			{
-				UE_LOG(LogSourceControl, Log, TEXT("Wrote '%s' (%do)"), *InDumpFileName, BinaryFileContent.Num());
-			}
-			else
-			{
-				UE_LOG(LogSourceControl, Error, TEXT("Could not write %s"), *InDumpFileName);
-				ReturnCode = -1;
-			}
+			OutBytes = MoveTemp(BinaryFileContent);
 		}
 		else
 		{

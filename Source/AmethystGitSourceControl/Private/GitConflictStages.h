@@ -22,4 +22,12 @@ namespace AmethystGitSourceControlUtils
 	 * The caller retains the unmerged state even when a three-way merge is unavailable.
 	 */
 	bool ParseConflictStages(const TArray<FString>& Records, FGitConflictStages& OutStages);
+	/** Split the last # delimiter and require a full SHA-1 or SHA-256 object ID. */
+	bool SplitConflictRequest(const FString& Request, FString& OutFile, FString& OutId);
+
+	/** Read only the requested path's current unmerged stages, without updating the provider cache. */
+	bool ReadConflictStages(const FString& Git, const FString& Root, const FString& File, FGitConflictStages& OutStages);
+
+	/** Extract filtered binary content without mixing Git diagnostics into the payload. */
+	bool ReadRevisionBytes(const FString& Git, const FString& Root, const FString& Object, const FString& FilterPath, TArray<uint8>& OutBytes);
 }

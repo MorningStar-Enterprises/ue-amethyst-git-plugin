@@ -58,6 +58,7 @@ void FAmethystGitSourceControlModule::StartupModule()
 	AmethystGitSourceControlProvider.RegisterWorker( "Fetch", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitFetchWorker> ) );
 	AmethystGitSourceControlProvider.RegisterWorker( "CheckIn", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitCheckInWorker> ) );
 	AmethystGitSourceControlProvider.RegisterWorker( "Copy", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitCopyWorker> ) );
+	AmethystGitSourceControlProvider.RegisterWorker( "DownloadFile", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitDownloadFileWorker> ) );
 	AmethystGitSourceControlProvider.RegisterWorker( "Resolve", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitResolveWorker> ) );
 #if ENGINE_MAJOR_VERSION == 5
 	AmethystGitSourceControlProvider.RegisterWorker( "MoveToChangelist", FGetAmethystGitSourceControlWorker::CreateStatic( &CreateWorker<FGitMoveToChangelistWorker> ) );
