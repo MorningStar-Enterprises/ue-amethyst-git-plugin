@@ -1,7 +1,30 @@
+// Copyright MorningStar Enterprises. All Rights Reserved.
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+//  File         : AmethystGitSourceControlRevision.h
+//  Scope        : Amethyst Git Source Control
+//  Description  : Reads historical content and materializes LFS assets for editor comparisons.
+//
+//  Author       : MorningStar Enterprises and contributors
+//
+//  Creation Date     : 2026-12-26T02:44:21-03:00
+//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Version           : 1.0.0
+//
+//  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+//
+//  License : MIT (see LICENSE.txt).
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 // Copyright (c) 2014-2023 Sebastien Rombauts (sebastien.rombauts@gmail.com)
 //
 // Distributed under the MIT License (MIT) (See accompanying file LICENSE.txt
 // or copy at http://opensource.org/licenses/MIT)
+
+/**
+ * @file AmethystGitSourceControlRevision.h
+ * @brief Reads historical content and materializes LFS assets for editor comparisons.
+ */
 
 #pragma once
 
@@ -15,13 +38,13 @@ class FAmethystGitSourceControlRevision : public ISourceControlRevision
 public:
 	/** ISourceControlRevision interface */
 #if ENGINE_MAJOR_VERSION >= 5
-	virtual bool Get( FString& InOutFilename, EConcurrency::Type InConcurrency = EConcurrency::Synchronous ) const override;
+	virtual bool Get(FString& InOutFilename, EConcurrency::Type InConcurrency = EConcurrency::Synchronous) const override;
 #else
-	virtual bool Get( FString& InOutFilename ) const override;
+	virtual bool Get(FString& InOutFilename) const override;
 #endif
 
-	virtual bool GetAnnotated( TArray<FAnnotationLine>& OutLines ) const override;
-	virtual bool GetAnnotated( FString& InOutFilename ) const override;
+	virtual bool GetAnnotated(TArray<FAnnotationLine>& OutLines) const override;
+	virtual bool GetAnnotated(FString& InOutFilename) const override;
 	virtual const FString& GetFilename() const override;
 	virtual int32 GetRevisionNumber() const override;
 	virtual const FString& GetRevision() const override;
@@ -35,7 +58,6 @@ public:
 	virtual int32 GetFileSize() const override;
 
 public:
-
 	/** The filename this revision refers to */
 	FString Filename;
 
@@ -77,4 +99,4 @@ public:
 };
 
 /** History composed of the last 100 revisions of the file */
-typedef TArray< TSharedRef<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe> >	TAmethystGitSourceControlHistory;
+typedef TArray<TSharedRef<FAmethystGitSourceControlRevision, ESPMode::ThreadSafe>> TAmethystGitSourceControlHistory;

@@ -1,7 +1,30 @@
+// Copyright MorningStar Enterprises. All Rights Reserved.
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+//  File         : AmethystGitSourceControlProvider.h
+//  Scope        : Amethyst Git Source Control
+//  Description  : Schedules revision control operations and publishes repository state to the editor.
+//
+//  Author       : MorningStar Enterprises and contributors
+//
+//  Creation Date     : 2026-12-26T02:44:21-03:00
+//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Version           : 1.0.0
+//
+//  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+//
+//  License : MIT (see LICENSE.txt).
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 // Copyright (c) 2014-2020 Sebastien Rombauts (sebastien.rombauts@gmail.com)
 //
 // Distributed under the MIT License (MIT) (See accompanying file LICENSE.txt
 // or copy at http://opensource.org/licenses/MIT)
+
+/**
+ * @file AmethystGitSourceControlProvider.h
+ * @brief Schedules revision control operations and publishes repository state to the editor.
+ */
 
 #pragma once
 
@@ -10,9 +33,11 @@
 #include "Containers/Queue.h"
 #include "AmethystGitSourceControlChangelist.h"
 #include "ISourceControlProvider.h"
-#include "IAmethystGitSourceControlWorker.h"
-#include "AmethystGitSourceControlMenu.h"
 #include "Runtime/Launch/Resources/Version.h"
+
+class IAmethystGitSourceControlWorker;
+using FAmethystGitSourceControlWorkerRef = TSharedRef<IAmethystGitSourceControlWorker, ESPMode::ThreadSafe>;
+class FAmethystGitSourceControlMenu;
 
 class FAmethystGitSourceControlChangelistState;
 class FAmethystGitSourceControlState;
@@ -21,29 +46,19 @@ class FAmethystGitSourceControlCommand;
 
 DECLARE_DELEGATE_RetVal(FAmethystGitSourceControlWorkerRef, FGetAmethystGitSourceControlWorker)
 
-/// Git version and capabilites extracted from the string "git version 2.11.0.windows.3"
+/** Parsed Git version and optional vendor-specific suffix. */
 struct FGitVersion
 {
-	// Git version extracted from the string "git version 2.11.0.windows.3" (Windows), "git version 2.11.0" (Linux/Mac/Cygwin/WSL) or "git version 2.31.1.vfs.0.3" (Microsoft)
-	int Major;   // 2	Major version number
-	int Minor;   // 31	Minor version number
-	int Patch;   // 1	Patch/bugfix number
+	int Major;
+	int Minor;
+	int Patch;
 	bool bIsFork;
-	FString Fork; // "vfs"
-	int ForkMajor; // 0	Fork specific revision number
-	int ForkMinor; // 3 
-	int ForkPatch; // ?
+	FString Fork;
+	int ForkMajor;
+	int ForkMinor;
+	int ForkPatch;
 
-	FGitVersion() 
-		: Major(0)
-		, Minor(0)
-		, Patch(0)
-		, bIsFork(false)
-		, ForkMajor(0)
-		, ForkMinor(0)
-		, ForkPatch(0)
-	{
-	}
+	FGitVersion() : Major(0), Minor(0), Patch(0), bIsFork(false), ForkMajor(0), ForkMinor(0), ForkPatch(0) {}
 };
 
 class AMETHYSTGITSOURCECONTROL_API FAmethystGitSourceControlProvider final : public ISourceControlProvider
@@ -59,21 +74,34 @@ public:
 	virtual bool QueryStateBranchConfig(const FString& ConfigSrc, const FString& ConfigDest) override;
 	virtual void RegisterStateBranches(const TArray<FString>& BranchNames, const FString& ContentRootIn) override;
 	virtual int32 GetStateBranchIndex(const FString& BranchName) const override;
-	virtual ECommandResult::Type GetState( const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage ) override;
+	virtual ECommandResult::Type GetState(
+		const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage) override;
 #if ENGINE_MAJOR_VERSION >= 5
-    virtual ECommandResult::Type GetState(const TArray<FSourceControlChangelistRef>& InChangelists, TArray<FSourceControlChangelistStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage) override;
+	virtual ECommandResult::Type GetState(
+		const TArray<FSourceControlChangelistRef>& InChangelists,
+		TArray<FSourceControlChangelistStateRef>& OutState,
+		EStateCacheUsage::Type InStateCacheUsage) override;
 #endif
 	virtual TArray<FSourceControlStateRef> GetCachedStateByPredicate(TFunctionRef<bool(const FSourceControlStateRef&)> Predicate) const override;
 	virtual FDelegateHandle RegisterSourceControlStateChanged_Handle(const FSourceControlStateChanged::FDelegate& SourceControlStateChanged) override;
 	virtual void UnregisterSourceControlStateChanged_Handle(FDelegateHandle Handle) override;
 #if ENGINE_MAJOR_VERSION < 5
-	virtual ECommandResult::Type Execute( const FSourceControlOperationRef& InOperation, const TArray<FString>& InFiles, EConcurrency::Type InConcurrency = EConcurrency::Synchronous, const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete()) override;
-	virtual bool CanCancelOperation( const FSourceControlOperationRef& InOperation ) const override;
-	virtual void CancelOperation( const FSourceControlOperationRef& InOperation ) override;
+	virtual ECommandResult::Type Execute(
+		const FSourceControlOperationRef& InOperation,
+		const TArray<FString>& InFiles,
+		EConcurrency::Type InConcurrency = EConcurrency::Synchronous,
+		const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete()) override;
+	virtual bool CanCancelOperation(const FSourceControlOperationRef& InOperation) const override;
+	virtual void CancelOperation(const FSourceControlOperationRef& InOperation) override;
 #else
-	virtual ECommandResult::Type Execute(const FSourceControlOperationRef& InOperation, FSourceControlChangelistPtr InChangelist, const TArray<FString>& InFiles, EConcurrency::Type InConcurrency = EConcurrency::Synchronous, const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete()) override;
-	virtual bool CanCancelOperation( const FSourceControlOperationRef& InOperation ) const override;
-	virtual void CancelOperation( const FSourceControlOperationRef& InOperation ) override;
+	virtual ECommandResult::Type Execute(
+		const FSourceControlOperationRef& InOperation,
+		FSourceControlChangelistPtr InChangelist,
+		const TArray<FString>& InFiles,
+		EConcurrency::Type InConcurrency = EConcurrency::Synchronous,
+		const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete()) override;
+	virtual bool CanCancelOperation(const FSourceControlOperationRef& InOperation) const override;
+	virtual void CancelOperation(const FSourceControlOperationRef& InOperation) override;
 #endif
 	virtual bool UsesLocalReadOnlyState() const override;
 	virtual bool UsesChangelists() const override;
@@ -97,17 +125,17 @@ public:
 	virtual bool UsesSoftRevertOnDelete() const override;
 #endif
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-	virtual bool CanExecuteOperation( const FSourceControlOperationRef& InOperation ) const override;
+	virtual bool CanExecuteOperation(const FSourceControlOperationRef& InOperation) const override;
 	virtual TMap<EStatus, FString> GetStatus() const override;
 #endif
 	virtual void Tick() override;
-	virtual TArray< TSharedRef<class ISourceControlLabel> > GetLabels( const FString& InMatchingSpec ) const override;
+	virtual TArray<TSharedRef<class ISourceControlLabel>> GetLabels(const FString& InMatchingSpec) const override;
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7
 	virtual bool GetStateBranchAtIndex(int32 BranchIndex, FString& OutBranchName) const override;
-#endif	
+#endif
 
 #if ENGINE_MAJOR_VERSION >= 5
-	virtual TArray<FSourceControlChangelistRef> GetChangelists( EStateCacheUsage::Type InStateCacheUsage ) override;
+	virtual TArray<FSourceControlChangelistRef> GetChangelists(EStateCacheUsage::Type InStateCacheUsage) override;
 #endif
 
 #if SOURCE_CONTROL_WITH_SLATE
@@ -136,71 +164,57 @@ public:
 	void PublishChangelists(TUniqueFunction<void()> Apply);
 
 	/** Is git binary found and working. */
-	inline bool IsGitAvailable() const
-	{
-		return !bClosing && bGitAvailable;
-	}
+	inline bool IsGitAvailable() const { return !bClosing && bGitAvailable; }
 
 	/** Git version for feature checking */
-	inline const FGitVersion& GetGitVersion() const
-	{
-		return GitVersion;
-	}
+	inline const FGitVersion& GetGitVersion() const { return GitVersion; }
 
 	/** Path to the root of the Unreal revision control repository: usually the ProjectDir */
-	inline const FString& GetPathToRepositoryRoot() const
-	{
-		return PathToRepositoryRoot;
-	}
+	inline const FString& GetPathToRepositoryRoot() const { return PathToRepositoryRoot; }
 
 	/** Path to the root of the Git repository: can be the ProjectDir itself, or any parent directory (found by the "Connect" operation) */
-	inline const FString& GetPathToGitRoot() const
-	{
-		return PathToGitRoot;
-	}
+	inline const FString& GetPathToGitRoot() const { return PathToGitRoot; }
 
 	/** Gets the path to the Git binary */
-	inline const FString& GetGitBinaryPath() const
-	{
-		return PathToGitBinary;
-	}
+	inline const FString& GetGitBinaryPath() const { return PathToGitBinary; }
 
 	/** Git config user.name */
-	inline const FString& GetUserName() const
-	{
-		return UserName;
-	}
+	inline const FString& GetUserName() const { return UserName; }
 
 	/** Git config user.email */
-	inline const FString& GetUserEmail() const
-	{
-		return UserEmail;
-	}
+	inline const FString& GetUserEmail() const { return UserEmail; }
 
 	/** Git remote origin url */
-	inline const FString& GetRemoteUrl() const
-	{
-		return RemoteUrl;
-	}
+	inline const FString& GetRemoteUrl() const { return RemoteUrl; }
 
-	inline const FString& GetLockUser() const
-	{
-		return LockUser;
-	}
+	inline const FString& GetLockUser() const { return LockUser; }
 
-	/** Helper function used to update state cache */
+	/**
+	 * @brief Look up or initialize the cached state for one file.
+	 *
+	 * @param[in] Filename Absolute file path used as the cache key.
+	 * @return Shared state retained by the provider.
+	 */
 	TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> GetStateInternal(const FString& Filename);
 
-#if ENGINE_MAJOR_VERSION == 5	
-	/** Helper function used to update changelists state cache */
+#if ENGINE_MAJOR_VERSION == 5
+
+	/**
+	 * @brief Look up the cached state for a changelist.
+	 *
+	 * @param[in] InChangelist Staged or working changelist identifier.
+	 * @return Shared changelist state.
+	 */
 	TSharedRef<FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> GetStateInternal(const FAmethystGitSourceControlChangelist& InChangelist);
 #endif
-	
+
 	/**
-	 * Register a worker with the provider.
-	 * This is used internally so the provider can maintain a map of all available operations.
+	 * @brief Associate an operation with its worker factory.
+	 *
+	 * @param[in] InName Operation name used by the editor.
+	 * @param[in] InDelegate Factory that creates a worker for each request.
 	 */
-	void RegisterWorker( const FName& InName, const FGetAmethystGitSourceControlWorker& InDelegate );
+	void RegisterWorker(const FName& InName, const FGetAmethystGitSourceControlWorker& InDelegate);
 
 	/** Set list of error messages that occurred after last perforce command */
 	void SetLastErrors(const TArray<FText>& InErrors);
@@ -224,15 +238,12 @@ public:
 
 	bool RemoveFileFromIgnoreForceCache(const FString& Filename);
 
-	const FString& GetBranchName() const
-	{
-		return BranchName;
-	}
+	const FString& GetBranchName() const { return BranchName; }
 
 	const FString& GetRemoteBranchName() const { return RemoteBranchName; }
 
 	TArray<FString> GetStatusBranchNames() const;
-	
+
 	/** Indicates editor binaries are to be updated upon next sync */
 	bool bPendingRestart;
 
@@ -266,7 +277,7 @@ private:
 	/** Helper function for running command synchronously. */
 	ECommandResult::Type ExecuteSynchronousCommand(class FAmethystGitSourceControlCommand& InCommand, const FText& Task, bool bSuppressResponseMsg);
 	/** Issue a command asynchronously if possible. */
-	ECommandResult::Type IssueCommand(class FAmethystGitSourceControlCommand& InCommand, const bool bSynchronous = false );
+	ECommandResult::Type IssueCommand(class FAmethystGitSourceControlCommand& InCommand, const bool bSynchronous = false);
 
 	/** Output any messages this command holds */
 	void OutputCommandMessages(const class FAmethystGitSourceControlCommand& InCommand) const;
@@ -302,16 +313,16 @@ private:
 	FString CommitSummary;
 
 	/** State cache */
-	TMap<FString, TSharedRef<class FAmethystGitSourceControlState, ESPMode::ThreadSafe> > StateCache;
+	TMap<FString, TSharedRef<class FAmethystGitSourceControlState, ESPMode::ThreadSafe>> StateCache;
 #if ENGINE_MAJOR_VERSION == 5
-	TMap<FAmethystGitSourceControlChangelist, TSharedRef<class FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe> > ChangelistsStateCache;
+	TMap<FAmethystGitSourceControlChangelist, TSharedRef<class FAmethystGitSourceControlChangelistState, ESPMode::ThreadSafe>> ChangelistsStateCache;
 #endif
 
 	/** The currently registered revision control operations */
 	TMap<FName, FGetAmethystGitSourceControlWorker> WorkersMap;
 
 	/** Queue for commands given by the main thread */
-	TArray < FAmethystGitSourceControlCommand* > CommandQueue;
+	TArray<FAmethystGitSourceControlCommand*> CommandQueue;
 
 	/** For notifying when the revision control states in the cache have changed */
 	FSourceControlStateChanged OnSourceControlStateChanged;
@@ -320,17 +331,17 @@ private:
 	FGitVersion GitVersion;
 
 	/** Revision Control Menu Extension */
-	FAmethystGitSourceControlMenu AmethystGitSourceControlMenu;
+	TSharedPtr<FAmethystGitSourceControlMenu> RevisionMenu;
 
 	/**
 		Ignore these files when forcing status updates. We add to this list when we've just updated the status already.
 		UE's SourceControl has a habit of performing a double status update, immediately after an operation.
-	*/
+	 */
 	TArray<FString> IgnoreForceCache;
 
 	/** Array of branch name patterns for status queries */
 	TArray<FString> StatusBranchNamePatternsInternal;
-		
+
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAmethystShutdownTest;
 	friend class FAmethystQueryCancelTest;
@@ -338,11 +349,11 @@ private:
 	friend class FAmethystFetchPolicyTest;
 #endif
 	bool CanAutoFetch(double Now, bool bCommandlet, bool bUnattended) const;
-	bool bMenuRegistered = false;
+
 	void ProcessPackageTasks();
 	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> PackageTasks;
 	TFuture<TUniqueFunction<void()>> Initialization;
-	TAtomic<bool> bClosing{false};
+	TAtomic<bool> bClosing{ false };
 	double NextFetchTime = 0.0;
 	FDelegateHandle PreExitHandle;
 	/** Only valid during the synchronous Blueprint merge and its immediate save. */

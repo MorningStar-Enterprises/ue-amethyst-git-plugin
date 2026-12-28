@@ -1,7 +1,30 @@
+// Copyright MorningStar Enterprises. All Rights Reserved.
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+//  File         : AmethystGitSourceControlModule.h
+//  Scope        : Amethyst Git Source Control
+//  Description  : Registers the source control provider and manages its editor lifetime.
+//
+//  Author       : MorningStar Enterprises and contributors
+//
+//  Creation Date     : 2026-12-26T02:44:21-03:00
+//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Version           : 1.0.0
+//
+//  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+//
+//  License : MIT (see LICENSE.txt).
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 // Copyright (c) 2014-2020 Sebastien Rombauts (sebastien.rombauts@gmail.com)
 //
 // Distributed under the MIT License (MIT) (See accompanying file LICENSE.txt
 // or copy at http://opensource.org/licenses/MIT)
+
+/**
+ * @file AmethystGitSourceControlModule.h
+ * @brief Registers the source control provider and manages its editor lifetime.
+ */
 
 #pragma once
 
@@ -14,63 +37,9 @@
 struct FAssetData;
 class FExtender;
 
-/**
+class FMenuBuilder;
 
-UEGitPlugin is a simple Git Revision Control Plugin for Unreal Engine
-
-Written and contributed by Sebastien Rombauts (sebastien.rombauts@gmail.com)
-
-### Supported features
-- initialize a new Git local repository ('git init') to manage your UE Game Project
-  - can also create an appropriate .gitignore file as part of initialization
-  - can also create a .gitattributes file to enable Git LFS (Large File System) as part of initialization
-  - can also make the initial commit, with custom multi-line message
-  - can also configure the default remote origin URL
-- display status icons to show modified/added/deleted/untracked files
-- show history of a file
-- visual diff of a blueprint against depot or between previous versions of a file
-- revert modifications of a file
-- add, delete, rename a file
-- checkin/commit a file (cannot handle atomically more than 50 files)
-- migrate an asset between two projects if both are using Git
-- solve a merge conflict on a blueprint
-- show current branch name in status text
-- Sync to Pull (rebase) the current branch
-- Git LFS (Github, Gitlab, Bitbucket) is working with Git 2.10+ under Windows
-- Git LFS 2 File Locking is working with Git 2.10+ and Git LFS 2.0.0
-- Windows, Mac and Linux
-
-### TODO 
-1. configure the name of the remote instead of default "origin"
-
-### TODO LFS 2.x File Locking
-
-Known issues:
-0. False error logs after a successful push:
-
-Use "TODO LFS" in the code to track things left to do/improve/refactor:
-2. Implement FAmethystGitSourceControlProvider::bWorkingOffline like the SubversionSourceControl plugin
-3. Trying to deactivate Git LFS 2 file locking afterward on the "Login to Revision Control" (Connect/Configure) screen
-   is not working after Git LFS 2 has switched "read-only" flag on files (which needs the Checkout operation to be editable)!
-   - temporarily deactivating locks may be required if we want to be able to work while not connected (do we really need this ???)
-   - does Git LFS have a command to do this deactivation ?
-     - perhaps should we rely on detection of such flags to detect LFS 2 usage (ie. the need to do a checkout)
-       - see SubversionSourceControl plugin that deals with such flags
-       - this would need a rework of the way the "bIsUsingFileLocking" is propagated, since this would no more be a configuration (or not only) but a file state
-     - else we should at least revert those read-only flags when going out of "Lock mode"
-
-### What *cannot* be done presently
-- Branch/Merge are not in the current Editor workflow
-- Amend a commit is not in the current Editor workflow
-- Configure user name & email ('git config user.name' & git config user.email')
-
-### Known issues
-- the Editor does not show deleted files (only when deleted externally?)
-- the Editor does not show missing files
-- missing localization for git specific messages
-- renaming a Blueprint in Editor leaves a redirector file, AND modify too much the asset to enable git to track its history through renaming
-- standard Editor commit dialog asks if user wants to "Keep Files Checked Out" => no use for Git or Mercurial CanCheckOut()==false
- */
+/** Owns the provider and its settings for the editor module lifetime. */
 class FAmethystGitSourceControlModule : public IModuleInterface
 {
 public:
@@ -79,34 +48,19 @@ public:
 	virtual void ShutdownModule() override;
 
 	/** Access the Git revision control settings */
-	FAmethystGitSourceControlSettings& AccessSettings()
-	{
-		return AmethystGitSourceControlSettings;
-	}
+	FAmethystGitSourceControlSettings& AccessSettings() { return AmethystGitSourceControlSettings; }
 
-	const FAmethystGitSourceControlSettings& AccessSettings() const
-	{
-		return AmethystGitSourceControlSettings;
-	}
+	const FAmethystGitSourceControlSettings& AccessSettings() const { return AmethystGitSourceControlSettings; }
 
 	/** Save the Git revision control settings */
 	void SaveSettings();
 
 	/** Access the Git revision control provider */
-	FAmethystGitSourceControlProvider& GetProvider()
-	{
-		return AmethystGitSourceControlProvider;
-	}
+	FAmethystGitSourceControlProvider& GetProvider() { return AmethystGitSourceControlProvider; }
 
-	const FAmethystGitSourceControlProvider& GetProvider() const
-	{
-		return AmethystGitSourceControlProvider;
-	}
+	const FAmethystGitSourceControlProvider& GetProvider() const { return AmethystGitSourceControlProvider; }
 
-	AMETHYSTGITSOURCECONTROL_API static const TArray< FString > & GetEmptyStringArray()
-	{
-		return EmptyStringArray;
-	}
+	AMETHYSTGITSOURCECONTROL_API static const TArray<FString>& GetEmptyStringArray() { return EmptyStringArray; }
 
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
@@ -116,7 +70,7 @@ public:
 	 */
 	static inline FAmethystGitSourceControlModule& Get()
 	{
-		return FModuleManager::Get().LoadModuleChecked< FAmethystGitSourceControlModule >("AmethystGitSourceControl");
+		return FModuleManager::Get().LoadModuleChecked<FAmethystGitSourceControlModule>("AmethystGitSourceControl");
 	}
 
 	static inline FAmethystGitSourceControlModule* GetThreadSafe()

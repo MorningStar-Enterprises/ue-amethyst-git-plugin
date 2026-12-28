@@ -1,7 +1,30 @@
+// Copyright MorningStar Enterprises. All Rights Reserved.
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+//  File         : AmethystGitSourceControlState.h
+//  Scope        : Amethyst Git Source Control
+//  Description  : Maps Git status and lock ownership to editor actions and icons.
+//
+//  Author       : MorningStar Enterprises and contributors
+//
+//  Creation Date     : 2026-12-26T02:44:21-03:00
+//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Version           : 1.0.0
+//
+//  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+//
+//  License : MIT (see LICENSE.txt).
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 // Copyright (c) 2014-2020 Sebastien Rombauts (sebastien.rombauts@gmail.com)
 //
 // Distributed under the MIT License (MIT) (See accompanying file LICENSE.txt
 // or copy at http://opensource.org/licenses/MIT)
+
+/**
+ * @file AmethystGitSourceControlState.h
+ * @brief Maps Git status and lock ownership to editor actions and icons.
+ */
 
 #pragma once
 
@@ -13,105 +36,94 @@
 /** A consolidation of state priorities. */
 namespace EGitState
 {
-	enum Type
-	{
-		Unset,
-		NotAtHead,
-#if 0
-		AddedAtHead,
-		DeletedAtHead,
-#endif
-		LockedOther,
-		NotLatest,
-		/** Unmerged state (modified, but conflicts) */
-		Unmerged,
-		Added,
-		Deleted,
-		Modified,
-		/** Not modified, but locked explicitly. */
-		CheckedOut,
-		Untracked,
-		Lockable,
-		Unmodified,
-		Ignored,
-		/** Whatever else. */
-		None,
-	};
-}
+enum Type
+{
+	Unset,
+	NotAtHead,
+	LockedOther,
+	NotLatest,
+	/** Unmerged state (modified, but conflicts) */
+	Unmerged,
+	Added,
+	Deleted,
+	Modified,
+	/** Not modified, but locked explicitly. */
+	CheckedOut,
+	Untracked,
+	Lockable,
+	Unmodified,
+	Ignored,
+	/** Whatever else. */
+	None,
+};
+} // namespace EGitState
 
 /** Corresponds to diff file states. */
 namespace EFileState
 {
-	enum Type
-	{
-		Unset,
-		Unknown,
-		Added,
-		Copied,
-		Deleted,
-		Modified,
-		Renamed,
-		Missing,
-		Unmerged,
-	};
-}
+enum Type
+{
+	Unset,
+	Unknown,
+	Added,
+	Copied,
+	Deleted,
+	Modified,
+	Renamed,
+	Missing,
+	Unmerged,
+};
+} // namespace EFileState
 
 /** Where in the world is this file? */
 namespace ETreeState
 {
-	enum Type
-	{
-		Unset,
-		/** This file is synced to commit */
-		Unmodified,
-		/** This file is modified, but not in staging tree */
-		Working,
-		/** This file is in staging tree (git add) */
-		Staged,
-		/** This file is not tracked in the repo yet */
-		Untracked,
-		/** This file is ignored by the repo */
-		Ignored,
-		/** This file is outside the repo folder */
-		NotInRepo,
-	};
-}
+enum Type
+{
+	Unset,
+	/** This file is synced to commit */
+	Unmodified,
+	/** This file is modified, but not in staging tree */
+	Working,
+	/** This file is in staging tree (git add) */
+	Staged,
+	/** This file is not tracked in the repo yet */
+	Untracked,
+	/** This file is ignored by the repo */
+	Ignored,
+	/** This file is outside the repo folder */
+	NotInRepo,
+};
+} // namespace ETreeState
 
 /** LFS locks status of this file */
 namespace ELockState
 {
-	enum Type
-	{
-		Unset,
-		Unknown,
-		Unlockable,
-		NotLocked,
-		Locked,
-		LockedOther,
-	};
-}
+enum Type
+{
+	Unset,
+	Unknown,
+	Unlockable,
+	NotLocked,
+	Locked,
+	LockedOther,
+};
+} // namespace ELockState
 
 /** What is this file doing at HEAD? */
 namespace ERemoteState
 {
-	enum Type
-	{
-		Unset,
-		/** Up to date */
-		UpToDate,
-		/** Local version is behind remote */
-		NotAtHead,
-#if 0
-		// TODO: handle these
-		/** Remote file does not exist on local */
-		AddedAtHead,
-		/** Local was deleted on remote */
-		DeletedAtHead,
-#endif
-		/** Not at the latest revision amongst the tracked branches */
-		NotLatest,
-	};
-}
+enum Type
+{
+	Unset,
+	/** Up to date */
+	UpToDate,
+	/** Local version is behind remote */
+	NotAtHead,
+	/** Not at the latest revision amongst the tracked branches */
+	NotLatest,
+};
+} // namespace ERemoteState
 
 /** Combined state, for updating cache in a map. */
 struct FGitState
@@ -133,14 +145,14 @@ struct FGitState
 class AMETHYSTGITSOURCECONTROL_API FAmethystGitSourceControlState : public ISourceControlState
 {
 public:
-    explicit FAmethystGitSourceControlState(const FString &InLocalFilename) :
-        LocalFilename( InLocalFilename ),
-        TimeStamp( 0 ),
-        HeadAction( TEXT( "Changed" ) ),
-        HeadModTime( 0 ),
-        HeadCommit( TEXT( "Unknown" ) )
-    {
-    }
+	explicit FAmethystGitSourceControlState(const FString& InLocalFilename)
+		: LocalFilename(InLocalFilename),
+		  TimeStamp(0),
+		  HeadAction(TEXT("Changed")),
+		  HeadModTime(0),
+		  HeadCommit(TEXT("Unknown"))
+	{
+	}
 
 	/** ISourceControlState interface */
 	virtual int32 GetHistorySize() const override;
@@ -217,12 +229,12 @@ public:
 	/** The timestamp of the last update */
 	FDateTime TimeStamp;
 
-	/** The action within the head branch TODO */
+	/** The action within the head branch */
 	FString HeadAction;
 
-	/** The last file modification time in the head branch TODO */
+	/** The last file modification time in the head branch */
 	int64 HeadModTime;
 
-	/** The change list the last modification TODO */
+	/** The change list the last modification */
 	FString HeadCommit;
 };

@@ -1,3 +1,26 @@
+// Copyright MorningStar Enterprises. All Rights Reserved.
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+//  File         : AmethystGitSourceControlChangelist.h
+//  Scope        : Amethyst Git Source Control
+//  Description  : Identifies the staged and working changes in a Git worktree.
+//
+//  Author       : MorningStar Enterprises and contributors
+//
+//  Creation Date     : 2026-12-26T02:44:21-03:00
+//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Version           : 1.0.0
+//
+//  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+//
+//  License : MIT (see LICENSE.txt).
+// -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * @file AmethystGitSourceControlChangelist.h
+ * @brief Identifies the staged and working changes in a Git worktree.
+ */
+
 #pragma once
 #include "Runtime/Launch/Resources/Version.h"
 
@@ -10,42 +33,24 @@ public:
 	FAmethystGitSourceControlChangelist() = default;
 
 	explicit FAmethystGitSourceControlChangelist(FString&& InChangelistName, const bool bInInitialized = false)
-		: ChangelistName(MoveTemp(InChangelistName))
-		  , bInitialized(bInInitialized)
+		: ChangelistName(MoveTemp(InChangelistName)),
+		  bInitialized(bInInitialized)
 	{
 	}
 
-	virtual bool CanDelete() const override
-	{
-		return false;
-	}
+	virtual bool CanDelete() const override { return false; }
 
-	bool operator==(const FAmethystGitSourceControlChangelist& InOther) const
-	{
-		return ChangelistName == InOther.ChangelistName;
-	}
+	bool operator==(const FAmethystGitSourceControlChangelist& InOther) const { return ChangelistName == InOther.ChangelistName; }
 
-	bool operator!=(const FAmethystGitSourceControlChangelist& InOther) const
-	{
-		return ChangelistName != InOther.ChangelistName;
-	}
+	bool operator!=(const FAmethystGitSourceControlChangelist& InOther) const { return ChangelistName != InOther.ChangelistName; }
 
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-	virtual bool IsDefault() const override
-	{
-		return ChangelistName == WorkingChangelist.ChangelistName;
-	}
+	virtual bool IsDefault() const override { return ChangelistName == WorkingChangelist.ChangelistName; }
 #endif
 
-	void SetInitialized()
-	{
-		bInitialized = true;
-	}
+	void SetInitialized() { bInitialized = true; }
 
-	bool IsInitialized() const
-	{
-		return bInitialized;
-	}
+	bool IsInitialized() const { return bInitialized; }
 
 	void Reset()
 	{
@@ -53,21 +58,12 @@ public:
 		bInitialized = false;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FAmethystGitSourceControlChangelist& InGitChangelist)
-	{
-		return GetTypeHash(InGitChangelist.ChangelistName);
-	}
+	friend FORCEINLINE uint32 GetTypeHash(const FAmethystGitSourceControlChangelist& InGitChangelist) { return GetTypeHash(InGitChangelist.ChangelistName); }
 
-	FString GetName() const
-	{
-		return ChangelistName;
-	}
+	FString GetName() const { return ChangelistName; }
 
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-	virtual FString GetIdentifier() const override
-	{
-		return ChangelistName;
-	}
+	virtual FString GetIdentifier() const override { return ChangelistName; }
 #endif
 
 public:
