@@ -1,12 +1,49 @@
-# PBGet
-Binaries/
-/Intermediate
-.DS_Store
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : .gitignore
+#  Scope        : Amethyst Git Source Control
+#  Description  : Excludes generated editor, compiler and local workspace files.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-27T23:08:12-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-### whitelisted files
-!Resources/*
-!Screenshots/*
-!git-lfs.exe
-!git-lfs
-!git-lfs-mac-amd64
-!git-lfs-mac-arm64
+# Unreal Engine build and runtime output
+/Binaries/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/Build/Receipts/
+
+# Local references, IDE state and generated projects
+/.samples/
+.vs/
+.vscode/
+.idea/
+.cache/
+.clangd/
+*.sln
+*.slnx
+*.vcxproj
+*.vcxproj.*
+*.suo
+*.VC.db
+*.user
+*.opensdf
+*.sdf
+*.xcodeproj/
+*.xcworkspace/
+compile_commands.json
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+*.bak
+*.orig
+*.rej

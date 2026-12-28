@@ -1,0 +1,143 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : .clang-format
+#  Scope        : Amethyst Git Source Control
+#  Description  : Defines Unreal-style C++ formatting for the plugin.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2026-12-27T23:03:34-03:00
+#  Modification Date : 2026-12-27T23:08:12-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Style & Standard
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++20
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Indentation
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+UseTab: ForContinuationAndIndentation
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: None
+IndentCaseLabels: true
+IndentPPDirectives: None
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Braces & Short Blocks
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+BreakBeforeBraces: Allman
+Cpp11BracedListStyle: false
+AllowShortBlocksOnASingleLine: Never
+
+# Inline: one-line getters in class bodies stay on one line, as Unreal code does. Was Empty.
+
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Empty
+AllowShortEnumsOnASingleLine: false
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Line Width & Alignment
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+ColumnLimit: 160
+
+# Continuation lines are indented, not aligned to the opening bracket: the result does not depend on the tab width of the editor.
+
+AlignAfterOpenBracket: AlwaysBreak
+AlignOperands: DontAlign
+PointerAlignment: Left
+ReferenceAlignment: Left
+SpaceBeforeParens: ControlStatements
+SpaceAfterTemplateKeyword: false
+SpacesInAngles: Never
+SpaceBeforeAssignmentOperators: true
+AlignTrailingComments: true
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Unreal Engine Macros
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Reflection macros stand on their own line above a declaration. Without these lists clang-format reads
+# `UPROPERTY(...)` as a function call and glues it to the declaration or breaks it inconsistently.
+
+StatementMacros:
+
+  - UCLASS
+  - USTRUCT
+  - UENUM
+  - UINTERFACE
+  - UFUNCTION
+  - UPROPERTY
+  - UDELEGATE
+  - UMETA
+  - GENERATED_BODY
+  - GENERATED_UCLASS_BODY
+  - GENERATED_USTRUCT_BODY
+  - GENERATED_UINTERFACE_BODY
+  - DECLARE_LOG_CATEGORY_EXTERN
+  - DEFINE_LOG_CATEGORY
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams
+  - DECLARE_MULTICAST_DELEGATE
+  - DECLARE_MULTICAST_DELEGATE_OneParam
+  - DECLARE_DELEGATE
+  - DECLARE_DELEGATE_RetVal
+  - IMPLEMENT_SIMPLE_AUTOMATION_TEST
+  - DECLARE_DELEGATE_OneParam
+  - IMPLEMENT_PRIMARY_GAME_MODULE
+  - IMPLEMENT_MODULE
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Includes
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Never reorder: Unreal requires the module's own header first and `.generated.h` last.
+
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  Miscellaneous
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+FixNamespaceComments: true
+DerivePointerAlignment: false
+BinPackArguments: false
+BinPackParameters: false
+PackConstructorInitializers: CurrentLine
+ConstructorInitializerIndentWidth: 4
+
+# Never rewrap comments (Doxygen blocks) or split string literals (TEXT("...") macros).
+
+ReflowComments: Never
+BreakStringLiterals: false
+
+# Files are LF in the working tree (.gitattributes).
+
+LineEnding: LF
+MaxEmptyLinesToKeep: 2
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+# Same as .editorconfig (insert_final_newline). Default is false.
+
+InsertNewlineAtEOF: true

@@ -1,0 +1,37 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : .gitattributes
+#  Scope        : Amethyst Git Source Control
+#  Description  : Preserves native executables and images and normalizes source line endings.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2026-12-27T23:03:34-03:00
+#  Modification Date : 2026-12-27T23:08:12-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+* text=auto
+*.cpp text eol=lf
+*.h text eol=lf
+*.cs text eol=lf
+*.uplugin text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+.clang-format text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+
+# Bootstrap the client directly from Git, even on hosts without Git LFS.
+/git-lfs binary -filter
+/git-lfs.exe binary -filter
+/git-lfs-mac-amd64 binary -filter
+/git-lfs-mac-arm64 binary -filter
+*.png binary -filter
+*.ico binary -filter
+*.bmp binary -filter
+*.svg text eol=lf
