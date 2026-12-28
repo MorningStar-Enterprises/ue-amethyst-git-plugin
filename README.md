@@ -1,216 +1,121 @@
-# Unreal Engine Git Plugin
+<!--
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : README.md
+#  Scope        : Amethyst Git Source Control
+#  Description  : Describes installation, compatibility and editor workflows for release 1.0.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-27T23:16:37-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+-->
 
-This is a refactor of the [Git LFS 2 plugin by SRombauts](https://github.com/SRombauts/UE4GitPlugin), with lessons learned from production
-that include performance optimizations, new features and workflow improvements.
+# Amethyst Git Source Control
 
-## Features
+> Git revision control for Unreal Editor, with Git LFS locking, Blueprint history and separate staged and working changes.
 
-* Multi-threaded locking/unlocking, greatly improving performance when locking/unlocking many files
-* Remote lock status only checked when needed
-* Added local lock cache for speeding up local operations
-* Improved performance of repository file traversal
-* Improved initialization logic
-* Generally improved wording and UX throughout
-* Greatly improved pull within editor
-  * Only refreshes changed files, which prevents crashes in large projects
-  * Uses rebase workflow to properly manage local work
-* Added support for Status Branches, which check outdated files vs. remote across multiple branches
-* Periodic background remote refresh to keep remote file statuses up to date
-* Automatic handling of pushing from an outdated local copy
-* Optimized status updates for successful operations
-* Manage both lockable (assets, maps) and non-lockable files (configs, project file) in editor
-* Improved status display in editor
-* Integration with [PBSync](https://github.com/ProjectBorealis/PBSync) binaries syncing
-* General improvements to performance and memory usage
+![Plugin version](https://img.shields.io/badge/Plugin-1.0-A034F5)
+![Unreal Engine 5.9](https://img.shields.io/badge/Unreal_Engine-5.9-202024)
+[![Amethyst 5.9 fork](https://img.shields.io/badge/Amethyst_fork-5.9-A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-edition)
+![Git LFS](https://img.shields.io/badge/Git_LFS-3.8.1-545464)
+[![License](https://img.shields.io/badge/License-MIT-202024)](LICENSE.txt)
 
-## Installation
+[Install](#install) · [Configure](#configure) · [Daily workflow](#daily-workflow) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
-Either install this into your project's `Plugins/` folder, or if you would like to install to the engine,
-rename `Engine/Plugins/Developer/GitSourceControl.uplugin` to `Engine/Plugins/Developer/GitSourceControl.uplugin.disabled` 
-and then install this plugin to the `Engine/Plugins` folder.
+## Compatibility
 
-Please note that we do not provide precompiled binaries at this time, so you will need to use Visual Studio to compile the plugin.
+Amethyst Git Source Control targets **Unreal Engine 5.9** and [**Amethyst 5.9**, MorningStar Enterprises’ fork of Unreal Engine](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). The plugin uses Unreal Editor’s source control interfaces and is excluded from game targets.
 
-### Note about .gitattributes and .gitignore
+| Editor | Installation | Validation |
+| --- | --- | --- |
+| Unreal Engine 5.9 (Epic) | Build the source package for your editor or install the Fab distribution. | Stock editor build and runtime tests pending. |
+| Amethyst 5.9 (fork) | Build from source or use the matching Win64 release binaries. | Tested on the 5.9.0 fork with Development Editor, Windows x64, Git for Windows 2.55.0 and Git LFS 3.8.1. |
 
-This plugin requires explicit file attributes for `*.umap` and `*.uasset`, rather than other approaches of using wildcards for the content folder (`Content/**`).
+The fork adds a friendly provider label and skips already-owned packages in mixed Content Browser checkout selections. These editor changes are maintained in the [engine fork](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). Earlier engine versions have not been tested.
 
-See [our own `.gitattributes`](https://github.com/ProjectBorealis/PBCore/blob/main/.gitattributes) for an example.
+### GitHub distribution
 
-You may also want to check out [our robust `.gitignore`](https://github.com/ProjectBorealis/PBCore/blob/main/.gitignore) too.
+| Host | Bundled client | OS floor for the bundled client | Editor validation |
+| --- | --- | --- | --- |
+| Windows x64 | `git-lfs.exe` | Windows 10 or Windows Server 2016 | Amethyst 5.9 (fork) |
+| Linux x64 | `git-lfs` | Linux kernel 3.2 | Pending |
+| macOS Intel | `git-lfs-mac-amd64` | macOS 13 Ventura | Pending |
+| macOS Apple Silicon | `git-lfs-mac-arm64` | macOS 13 Ventura | Pending |
 
-### Note about authentication
+These are [Go runtime requirements](https://go.dev/wiki/MinimumRequirements#operating-systems) for the bundled [Git LFS 3.8.1](https://github.com/git-lfs/git-lfs/releases/tag/v3.8.1) executables built with Go 1.27.3. Unreal Editor, Git and the host toolchain may require newer systems. Use the requirements of the most restrictive component.
 
-We would highly recommend using HTTPS authentication for your Git repo.
+## Install
 
-This allows a single credential path to be used, with the robust and fast HTTPS support in LFS.
+1. Close Unreal Editor. Install Git and configure a name, email and credentials for your project remote. Verify access with `git ls-remote origin` from the project repository.
+2. Place **one copy** of the plugin under `Engine/Plugins/AmethystGitPlugin/` for all projects or `<Project>/Plugins/AmethystGitPlugin/` for one project. The directory must contain `AmethystGitSourceControl.uplugin`, `Source/`, `Resources/` and, for the GitHub distribution, the client for the host.
+3. For a source installation, regenerate project files and build the corresponding editor target in **Development Editor**. For a precompiled installation, use binaries built for the exact editor build ID. Rebuild from source if it differs.
+4. In **Edit → Plugins → Source Control**, enable **Amethyst Git Source Control** and restart if prompted. In the revision control picker choose **Git (Amethyst)** on the Amethyst fork or **AmethystGitSourceControl** if the editor shows the internal provider ID. The built-in Git provider can remain installed.
 
-With [Git Credential Manager](https://github.com/GitCredentialManager/git-credential-manager), authenticating with HTTPS is also much easier, with a GUI available to authenticate with any Git provider.
+## Configure
 
-### Note about Unreal configuration
+### Git and Git LFS
 
-#### Required
+Set **Git Path** to the Git executable if discovery fails. Reconnect after changing settings.
 
-* The plugin makes the assumption that files are always explicitly added. We made this decision because it is beneficial for performance and our workflows. In `Config/DefaultEditorPerProjectUserSettings.ini`
+- **GitHub** — Leave **Git LFS Path** empty to use the bundled Git LFS 3.8.1 client. Select an absolute executable path to override it. **Use Bundled** clears the override.
+- **Fab** — Install [Git](https://git-scm.com/downloads) and [Git LFS](https://git-lfs.com/) separately. Run `git lfs version` to verify the installation. Locate the client with `where.exe git-lfs` on Windows or `command -v git-lfs` on macOS and Linux. Select that executable in **Git LFS Path** before enabling locking. The Fab package includes no executables. **Clear** removes the configured path.
 
-```ini
-[/Script/UnrealEd.EditorLoadingSavingSettings]
-bSCCAutoAddNewFiles=False
+The selection applies to the plugin's direct LFS operations. Git hooks, clean/smudge filters, terminal commands and other tools use their own Git configuration and environment. For a project that stores assets in LFS, install Git LFS for the command line and run `git lfs install --local` inside that repository. Check existing hooks before changing them.
+
+### Asset locking
+
+The remote must implement the Git LFS locking API. Set the lock username to the owner name reported by the server. Credentials are supplied by Git. Enable LFS locking only after the remote and attributes are ready.
+
+For a new **game repository**, add these rules to the root `.gitattributes` before importing assets. Coordinate any migration of existing assets with the team.
+
+```gitattributes
+*.uasset filter=lfs diff=lfs merge=lfs -text lockable
+*.umap   filter=lfs diff=lfs merge=lfs -text lockable
 ```
 
-#### Recommended
+Verify both patterns with `git check-attr lockable -- "*.uasset" "*.umap"`. Both should report `set`. Use `git lfs locks --verify` to check authenticated ownership. The plugin repository stores its own LFS executables as ordinary Git binaries so a fresh clone can bootstrap the client.
 
-* As a general revision control usability improvement, you can enable new checkout features in `Config/DefaultEditorPerProjectUserSettings.ini`. To enable auto-checkout on modification, which is great for OFPA and other workflows (but requires user attention to excessive locking of content):
+## Daily workflow
 
-```ini
-[/Script/UnrealEd.EditorLoadingSavingSettings]
-bAutomaticallyCheckoutOnAssetModification=True
-bPromptForCheckoutOnAssetModification=False
+- **Check out** assets before editing. The Amethyst fork accepts mixed selections that include assets you already own. If Git LFS reports a batch failure, the provider verifies ownership and updates confirmed acquisitions. Another user's lock still blocks checkout.
+- **Compare** a Blueprint with a revision from History. LFS-backed comparisons require access to the historical object.
+- **Submit** changes after reviewing the file list and commit message. Submission can push local commits to the remote. Check the branch and upstream first.
+- **Sync** after saving your work. Review conflicts before resolving them. **Revert** discards local changes in the selected files.
+
+### Known limitations in 1.0
+
+- Saving during automatic checkout can still open the editor's checkout prompt. Wait for checkout to finish before saving.
+- A file locked by you on another workstation can remain read-only after a local permission change. Confirm ownership before changing permissions.
+- Using only `lockable` without the LFS filter can leave fresh clones writable and suppress checkout prompts. Use the complete rules above for managed assets.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Missing module or incompatible version | Remove duplicate plugin installations and rebuild the editor target against the active engine. |
+| Remote connection fails | Run `git remote -v` and `git ls-remote origin` as the editor user. Complete authentication outside the editor. |
+| Locking is disabled | Verify both attribute patterns, the LFS endpoint and the configured owner. |
+| Checkout partially succeeds | Refresh status and compare it with `git lfs locks --verify` before retrying the remaining files. |
+
+Report reproducible problems in [Issues](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/issues). Include the engine build, operating system, Git and LFS versions, reproduction steps and a sanitized log.
+
+## Development
+
+Public C++ declarations live in `Source/AmethystGitSourceControl/Public/`. Implementation files are grouped by responsibility under `Private/`. Automation tests live in `Private/Tests/`. Use the **Amethyst.Git** filter in Session Frontend → Automation on a disposable project with a configured Git remote.
+
+Use the repository's Unreal-style [clang-format configuration](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/blob/v1.0/.clang-format). Formatting was verified with clang-format 22.1.8. Run these PowerShell commands from the repository root. Replace `--dry-run --Werror` with `-i` to apply changes.
+
+```powershell
+$files = Get-ChildItem Source -Recurse -File -Include *.h,*.cpp
+clang-format --style=file --dry-run --Werror $files.FullName
 ```
 
-* OR, to enable auto-prompt on modification, which is a bit more upfront/intrusive in user flows, but more conservative with locking, flip the settings:
+## Credits and license
 
-```ini
-[/Script/UnrealEd.EditorLoadingSavingSettings]
-bAutomaticallyCheckoutOnAssetModification=False
-bPromptForCheckoutOnAssetModification=True
-```
-
----
-
-* As another general usability improvement, you can set the editor to load any checked out packages for faster loading. In `Config/DefaultEditorPerProjectUserSettings.ini`: 
-
-```ini
-[/Script/UnrealEd.EditorPerProjectUserSettings]
-bAutoloadCheckedOutPackages=True
-```
-
----
-
-* In `Config/DefaultEngine.ini` you can set this option to `1` to disable a feature that is unnecessary for Git (for performance):
-
-```ini
-[SystemSettingsEditor]
-r.Editor.SkipSourceControlCheckForEditablePackages=1
-```
-
-## Status Branches - Required Code Changes
-
-Epic Games added Status Branches in 4.20, and this plugin has implemented support for them. See [Workflow on Fortnite](https://youtu.be/p4RcDpGQ_tI?t=1443) for more information. Here is an example of how you may apply it to your own game.
-
-1. Make an `UUnrealEdEngine` subclass, preferrably in an editor only module, or guarded by `WITH_EDITOR`.
-2. Add the following:
-
-```cpp
-#include "ISourceControlModule.h"
-#include "ISourceControlProvider.h"
-
-void UMyEdEngine::Init(IEngineLoop* InEngineLoop)
-{
-	Super::Init(InEngineLoop);
-
-	// Register state branches
-	const ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
-	{
-		ISourceControlProvider& SourceControlProvider = SourceControlModule.GetProvider();
-		// Order matters. Lower values are lower in the hierarchy, i.e., changes from higher branches get automatically merged down.
-		// (Automatic merging requires an appropriately configured CI pipeline)
-		// With this paradigm, the higher the branch is, the stabler it is, and has changes manually promoted up.
-		const TArray<FString> Branches {"origin/develop", "origin/promoted"};
-		SourceControlProvider.RegisterStateBranches(Branches, TEXT("Content"));
-	}
-}
-```
-
-3. Set to use the editor engine in `Config/DefaultEngine.ini` (make sure the class name is `MyUnrealEdEngine` for a class called `UMyUnrealEdEngine`!):
-
-```ini
-[/Script/Engine.Engine]
-UnrealEdEngine=/Script/MyModule.MyEdEngine
-```
-
-5. In this example, `origin/promoted` is the highest tested branch. Any changes in this branch are asset changes that do not need testing, and get automatically merged down to `origin/develop`. This may be extended to involve multiple branches, like `origin/trunk`, `origin/main`, or whatever you may prefer, where changes may be cascaded from most-stable to least-stable automatically. With this paradigm, changes from less-stable branches are manually promoted to more-stable branches after a merge review.   
-**NOTE**: The second argument in `RegisterStateBranches` is Perforce specific and is ignored, but is meant to point to the relative content path.
-
-6. If you decide to implement the status branch code in a editor-only module, ensure the loading phase in the editor module is set to `Default` in your .uproject settings, like so: (Otherwise, the editor will likely have difficulty finding your subclass'd UUnrealEdEngine class.)
-```json
-		{
-			"Name": "MyTestProjectEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		}
-```
-
-## Status Branches - Conceptual Overview  
-
-This feature helps ensure you're not locking and modifying files that are out-of-date.
-
-If a user is on **any** branch, regardless if it's tracking a branch included in the 'status branch' list, they will be **unable to checkout** files that have **more recent changes on the remote server** than they have on the local branch, **provided** those changes are in a branch in the **'status branch' list.**
-* **If** the **remote branch with the changes** is **not** in the status branch list, the user will **not be notified of remote changes.**
-* **If** the user makes changes to a **local branch** and **switches** to **another local branch**, the user will **not** be notified of their **own changes** to the other branch, **regardless** if it's in the 'status branch' list or not **(this feature only checks remote branches!)**
-* **If** the user is tracking a remote branch that is in the status branch list, they will be **unable to lock stale files** (files that are changed up-stream).
-
-![Status Branch Overview](https://i.imgur.com/bY3igQI.png)
-
-#### Note: 
-
-It's important to only release file locks after changes have been pushed to the server. The system has no way to determine that there are local changes to a file, so if you modify a locked file it's imperative that you push the changes to a remote branch included in the 'status branch' list so other users can see those changes and avoid modifying a stale file. Otherwise, you'll want to keep the file locked!
-
-Additionally, if you're switching back and forth between two or more branches locally you'll need to keep track of what branch you've made changes to locked files, as the system will not prevent you from modifying the same locked file on multiple different branches!
-
-#### Real-world example of the 'status branch' feature:
-
-* The user has checked out the `develop` branch, but there is an up-stream change on `origin/develop` for `FirstPersonProjectileMaterial`, indicated with the **yellow** exclamation mark.
-* There are also newer upstream changes on the `promoted` branch, indicated with the **red** exclamation mark. (NOTE: The plugin does not currently report the branch name the changes are on.)
-
-![Status Branch Feature in Action](https://iili.io/1HqPhg.webp)
-
-## General In-Editor Usage
-
-### Connecting to revision control:
-
-Generally speaking, the field next to `Uses Git LFS 2 File Locking workflow` should match your Git server's `User Name`, like so:
-(If you find that the checkmark turns blue shortly after checking out a file, then the LFS name is incorrect, update it to the name it says checked out the file)
-
-![Connecting to Revision Control](https://iili.io/1HzKep.webp)
-  
-### Checking out (locking) one or more assets:
-
-You can lock individual files or you can hold `shift` to select and lock multiple at once, which can be quite a bit faster than locking them individually.
-
-![Checking out Multiple Assets](https://iili.io/1HYog9.webp)
-  
-### Unlocking one or more un-changed assets:
-
-You can unlock individual files or you can hold `shift` to select and unlock multiple at once, which can be quite a bit faster than unlocking them individually.
-
-![Checking out Multiple Assets](https://iili.io/1HYzJe.webp)
-  
-### Locking every asset within a folder:
-
-You can lock every file in a folder by right clicking on the folder and clicking `Check Out`.
-
-![Lock every asset in a folder](https://iili.io/1HYCfS.webp)
-  
-### Viewing locks:
-
-View the owner of a file lock simply by hovering over the asset icon. Your locked files have a **red** check-mark, other user's locks will show up with a **blue** checkmark.
-
-![Viewing file locks](https://iili.io/1HYn07.webp)
-  
-### Pulling latest from within the editor:
-
-You can pull the latest changes from your currently checked-out branch within the editor. This doesn't always work smoothly, but effort has been made to improve this process. It is still recommended to always save changes before doing this, however.
-
-![Pulling latest](https://iili.io/1HhumN.webp)
-  
-### Submitting changes up-stream:
-
-`Submit to revision control` will create a local commit, push it, and release your file lock. 
-(While you cannot check out branches within the plugin, it is fully branch-aware! In this scenario, the user has checked out the `develop` branch, so their change is pushed to `origin/develop`.)
-   
-![Submitting to revision control](https://iili.io/1HhI7R.webp)
-  
-## Additional Resources
-
-You can learn more about how we set up our Git repository at [the PBCore wiki](https://github.com/ProjectBorealis/PBCore/wiki).
+Maintained by **MorningStar Enterprises**. Derived from [Project Borealis UEGitPlugin](https://github.com/ProjectBorealis/UEGitPlugin) and [Sébastien Rombauts' Unreal Engine Git plugin](https://github.com/SRombauts/UEGitPlugin). See the [MIT license](LICENSE.txt) and [Git LFS notices](Resources/GitLFS-LICENSE.md).
