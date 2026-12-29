@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T21:41:29-03:00
+//  Modification Date : 2026-12-29T02:51:48-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -64,10 +64,10 @@ public:
 		const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete());
 
 	/**
-	 *  Modify the repo root if all selected files are in a plugin subfolder, and the plugin subfolder is a git repo
-	 *  This supports the case where each plugin is a sub module
-	 */
-	void UpdateRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths);
+ * @param[in,out] AbsoluteFilePaths Selection to validate before executing the worker.
+ * @return True when the command can run in a single approved worktree.
+ */
+	bool PrepareFiles(TArray<FString>& AbsoluteFilePaths);
 
 	/**
 	 * This is where the real thread work is done. All work that is done for

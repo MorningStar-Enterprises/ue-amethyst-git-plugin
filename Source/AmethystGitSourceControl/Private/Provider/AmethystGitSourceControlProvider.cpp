@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T23:04:35-03:00
+//  Modification Date : 2026-12-29T02:51:48-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -340,7 +340,13 @@ bool FAmethystGitSourceControlProvider::QueueSavedFile(const FString& Filename)
 			[File, Binary = PathToGitBinary, Root = PathToRepositoryRoot]()
 			{
 				TArray<FString> Files{ File };
-				const FString Repository = AmethystGitSourceControlUtils::ChangeRepositoryRootIfSubmodule(Files, Binary, Root);
+				FString Repository;
+				TArray<FString> Diagnostics;
+				if (!AmethystGitSourceControlUtils::PrepareRepositoryFiles(Files, Binary, Root, false, Repository, Diagnostics))
+				{
+					UE_LOG(LogSourceControl, Warning, TEXT("Skipping automatic staging: %s"), *FString::Join(Diagnostics, TEXT("\n")));
+					return false;
+				}
 				if (Files.IsEmpty())
 				{
 					return true;
@@ -683,9 +689,13 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute(
 	FAmethystGitSourceControlCommand* Command = new FAmethystGitSourceControlCommand(InOperation, Worker.ToSharedRef());
 	const bool bHadExplicitFiles = AbsoluteFiles.Num() > 0;
 	Command->bPrepareFiles = InConcurrency == EConcurrency::Asynchronous || Command->CanCancel();
-	if (!Command->bPrepareFiles)
+	if (!Command->bPrepareFiles && !Command->PrepareFiles(AbsoluteFiles))
 	{
-		Command->UpdateRepositoryRootIfSubmodule(AbsoluteFiles);
+		Command->OperationCompleteDelegate = InOperationCompleteDelegate;
+		Command->bCommandSuccessful = false;
+		const ECommandResult::Type Result = Command->ReturnResults();
+		delete Command;
+		return Result;
 	}
 	if (bHadExplicitFiles && AbsoluteFiles.Num() == 0)
 	{

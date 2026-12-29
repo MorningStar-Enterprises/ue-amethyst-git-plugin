@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T22:52:42-03:00
+//  Modification Date : 2026-12-29T02:58:21-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -123,81 +123,146 @@ FAmethystGitLockedFilesCache& FAmethystGitLockedFilesCache::Get()
 
 namespace AmethystGitSourceControlUtils
 {
-FString ChangeRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths, const FString& PathToGitBinary, const FString& PathToRepositoryRoot)
+/**
+ * @param[in] Git Configured Git executable.
+ * @param[in] Parent Previously validated worktree.
+ * @param[in] Child Nested directory containing Git metadata.
+ * @return True only for a stage-zero gitlink with a matching worktree.
+ */
+static bool IsRegisteredSubmodule(const FString& Git, const FString& Parent, const FString& Child)
 {
-	FString Ret = PathToRepositoryRoot;
-	// note this is not going to support operations where selected files are in different repositories
+	FString RegisteredPath;
+	TArray<FString> Rows, Errors;
+	if (Git.IsEmpty() ||
+		!RunCommand(TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), Git, Parent, { TEXT("--stage"), TEXT("--") }, { Child }, Rows, Errors) ||
+		Rows.Num() != 1 || !Rows[0].StartsWith(TEXT("160000 ")) || !Rows[0].Split(TEXT(" 0\t"), nullptr, &RegisteredPath) ||
+		!FPaths::IsSamePath(Parent / RegisteredPath.TrimEnd(), Child))
+	{
+		return false;
+	}
+	const FString Marker = Child / TEXT(".git");
+	if (IFileManager::Get().IsSymlink(*Marker))
+	{
+		return false;
+	}
+	if (FPaths::FileExists(Marker))
+	{
+		// A gitfile must point into this parent's module storage, not an independent index.
+		FString Target;
+		Rows.Reset();
+		if (!FFileHelper::LoadFileToString(Target, *Marker) || !Target.RemoveFromStart(TEXT("gitdir: ")) ||
+			!RunCommand(TEXT("rev-parse"), Git, Parent, { TEXT("--absolute-git-dir") }, {}, Rows, Errors) || Rows.Num() != 1 ||
+			!FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Child, Target.TrimStartAndEnd()), Rows[0].TrimEnd() / TEXT("modules")))
+		{
+			return false;
+		}
+	}
+	Rows.Reset();
+	return RunCommand(TEXT("rev-parse"), Git, Child, { TEXT("--show-toplevel") }, {}, Rows, Errors) && Rows.Num() == 1 &&
+		FPaths::IsSamePath(Child, Rows[0].TrimEnd());
+}
 
-	TArray<FString> PackageNotIncludedInGit;
-	PackageNotIncludedInGit.Reserve(AbsoluteFilePaths.Num());
+/**
+ * @param[in] File Normalized absolute selection path.
+ * @param[in] Git Configured Git executable.
+ * @param[in] Root Project worktree root.
+ * @param[in,out] Owners Directory decisions shared only within this selection.
+ * @return Owning worktree or an empty string for an unrelated or redirected path.
+ */
+static FString ResolveSelectionOwner(const FString& File, const FString& Git, const FString& Root, TMap<FString, FString>& Owners)
+{
+	if (Root.IsEmpty() || FPaths::IsRelative(File) || !FPaths::IsUnderDirectory(File, Root))
+	{
+		return {};
+	}
+	TArray<FString> Pending;
+	FString Directory = FPaths::DirectoryExists(File) ? File : FPaths::GetPath(File);
+	FPaths::NormalizeDirectoryName(Directory);
+	FString Owner = Root;
+	while (!FPaths::IsSamePath(Directory, Root))
+	{
+		if (const FString* Cached = Owners.Find(Directory))
+		{
+			Owner = *Cached;
+			break;
+		}
+		if (Directory.IsEmpty() || !FPaths::IsUnderDirectory(Directory, Root))
+		{
+			return {};
+		}
+		Pending.Add(Directory);
+		Directory = FPaths::GetPath(Directory);
+	}
+	IFileManager& Manager = IFileManager::Get();
+	for (int32 Index = Pending.Num() - 1; Index >= 0; --Index)
+	{
+		const FString& Dir = Pending[Index];
+		if (!Owner.IsEmpty())
+		{
+			const FString Marker = Dir / TEXT(".git");
+			if (FPaths::GetCleanFilename(Dir).Equals(TEXT(".git"), ESearchCase::IgnoreCase) || Manager.IsSymlink(*Dir))
+			{
+				Owner.Reset();
+			}
+			else if (FPaths::DirectoryExists(Marker) || FPaths::FileExists(Marker))
+			{
+				Owner = IsRegisteredSubmodule(Git, Owner, Dir) ? Dir : FString();
+			}
+		}
+		Owners.Add(Dir, Owner);
+	}
+	return Owner;
+}
 
-	for (auto& FilePath : AbsoluteFilePaths)
+bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors)
+{
+	OutRoot = Root;
+	TMap<FString, FString> Owners;
+	TArray<FString> Accepted;
+	Accepted.Reserve(Files.Num());
+	for (FString File : Files)
 	{
 		if (FAmethystGitSourceControlCommand::IsQueryCanceled())
 		{
-			return Ret;
+			return false;
 		}
-		FString TestPath = FilePath;
-		while (!FPaths::IsSamePath(TestPath, PathToRepositoryRoot))
+		FPaths::NormalizeFilename(File);
+		FString Owner;
+		if (FPaths::CollapseRelativeDirectories(File) && !File.Contains(TEXT("\"")) &&
+			!FPaths::GetCleanFilename(File).Equals(TEXT(".git"), ESearchCase::IgnoreCase))
 		{
-			// Iterating over path directories, looking for .git
-			TestPath = FPaths::GetPath(TestPath);
-
-			if (TestPath.IsEmpty())
-			{
-				// TestPath.IsEmpty() meaning is that FilePath is not git file. So it need to removed to git command file list.
-				PackageNotIncludedInGit.Add(FilePath);
-				UE_LOG(
-					LogSourceControl,
-					Warning,
-					TEXT("Package file to update has included dependent file is not git or Can't find directory path for file : %s"),
-					*FilePath);
-
-				break;
-			}
-
-			FString GitTestPath = TestPath + "/.git";
-			if (FPaths::FileExists(GitTestPath) || FPaths::DirectoryExists(GitTestPath))
-			{
-				FString RetNormalized = Ret;
-				FPaths::NormalizeDirectoryName(RetNormalized);
-				FString PathToRepositoryRootNormalized = PathToRepositoryRoot;
-				FPaths::NormalizeDirectoryName(PathToRepositoryRootNormalized);
-				if (!FPaths::IsSamePath(RetNormalized, PathToRepositoryRootNormalized) && Ret != FPaths::GetPath(GitTestPath))
-				{
-					UE_LOG(LogSourceControl, Error, TEXT("Selected files belong to different submodules"));
-					return PathToRepositoryRoot;
-				}
-				Ret = TestPath;
-				break;
-			}
+			Owner = ResolveSelectionOwner(File, Git, Root, Owners);
 		}
+		if (Owner.IsEmpty() || (!bStatusOnly && IFileManager::Get().IsSymlink(*File)))
+		{
+			if (bStatusOnly)
+			{
+				continue;
+			}
+			Errors.Add(FString::Printf(TEXT("File is outside the project repository or a registered submodule: %s"), *File));
+			return false;
+		}
+		if (!Accepted.IsEmpty() && !FPaths::IsSamePath(Owner, OutRoot))
+		{
+			Errors.Add(TEXT("Select files from only one Git repository or submodule per operation."));
+			return false;
+		}
+		OutRoot = Owner;
+		Accepted.Add(MoveTemp(File));
 	}
-	for (const FString& File : PackageNotIncludedInGit)
+	Files = MoveTemp(Accepted);
+	if (!Files.IsEmpty() && !Git.IsEmpty())
 	{
-		AbsoluteFilePaths.Remove(File);
-	}
-
-	if (AbsoluteFilePaths.Num() > 0 && !Ret.IsEmpty() && !PathToGitBinary.IsEmpty())
-	{
-		// Query the owning repository. Git skips tracked files and returns 1 for no matches.
-		TArray<FString> IgnoredFiles;
-		TArray<FString> ErrorMessages;
-		RunCommand(TEXT("-c core.quotePath=false check-ignore"), PathToGitBinary, Ret, { TEXT("--") }, AbsoluteFilePaths, IgnoredFiles, ErrorMessages);
-		for (FString& File : IgnoredFiles)
+		TArray<FString> Ignored, Diagnostics;
+		// Git returns 1 when nothing is ignored.
+		RunCommand(TEXT("-c core.quotePath=false check-ignore"), Git, OutRoot, { TEXT("--") }, Files, Ignored, Diagnostics);
+		for (FString& File : Ignored)
 		{
 			File.RemoveFromEnd(TEXT("\r"));
-			AbsoluteFilePaths.Remove(File);
+			Files.Remove(File);
 		}
 	}
-
-	return Ret;
-}
-
-FString ChangeRepositoryRootIfSubmodule(FString& AbsoluteFilePath, const FString& PathToGitBinary, const FString& PathToRepositoryRoot)
-{
-	TArray<FString> AbsoluteFilePaths = { AbsoluteFilePath };
-	return ChangeRepositoryRootIfSubmodule(AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot);
+	return true;
 }
 
 // Launch the Git command line process and extract its results & errors
@@ -217,22 +282,9 @@ bool RunCommandInternalRaw(
 
 	if (!InRepositoryRoot.IsEmpty())
 	{
-		FString RepositoryRoot = InRepositoryRoot;
-
-		// Detect a "migrate asset" scenario (a "git add" command is applied to files outside the current project)
-		if ((InFiles.Num() > 0) && !FPaths::IsRelative(InFiles[0]) && !InFiles[0].StartsWith(InRepositoryRoot))
-		{
-			// in this case, find the git repository (if any) of the destination Project
-			FString DestinationRepositoryRoot;
-			if (FindRootDirectory(FPaths::GetPath(InFiles[0]), DestinationRepositoryRoot))
-			{
-				RepositoryRoot = DestinationRepositoryRoot; // if found use it for the "add" command (else not, to avoid producing one more error in logs)
-			}
-		}
-
-		// Specify the working copy (the root) of the git repository (before the command itself)
+		// Never switch worktrees based on the first filename.
 		FullCommand = TEXT("-C \"");
-		FullCommand += RepositoryRoot;
+		FullCommand += InRepositoryRoot;
 		FullCommand += TEXT("\" ");
 	}
 	// then the git command itself ("status", "log", "commit"...)
@@ -710,7 +762,7 @@ bool GetBranchName(const FString& InPathToGitBinary, const FString& InRepository
 		return false;
 	}
 	const FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl->GetProvider();
-	if (!Provider.GetBranchName().IsEmpty())
+	if (FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot()) && !Provider.GetBranchName().IsEmpty())
 	{
 		OutBranchName = Provider.GetBranchName();
 		return true;
@@ -764,7 +816,7 @@ bool GetRemoteBranchName(const FString& InPathToGitBinary, const FString& InRepo
 		return false;
 	}
 	const FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl->GetProvider();
-	if (!Provider.GetRemoteBranchName().IsEmpty())
+	if (FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot()) && !Provider.GetRemoteBranchName().IsEmpty())
 	{
 		OutBranchName = Provider.GetRemoteBranchName();
 		return true;
@@ -788,7 +840,7 @@ bool GetRemoteBranchName(const FString& InPathToGitBinary, const FString& InRepo
 	{
 		OutBranchName = InfoMessages[0];
 	}
-	if (!bResults)
+	if (!bResults && FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot()))
 	{
 		static bool bRunOnce = true;
 		if (bRunOnce)
@@ -1845,11 +1897,13 @@ void CheckRemote(
 		return;
 	}
 	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl->GetProvider();
-	if (Provider.IsLocalOnly() && FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot()))
+	const bool bProjectRoot = FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot());
+	if (bProjectRoot && Provider.IsLocalOnly())
 	{
 		return;
 	}
-	const TArray<FString> StatusBranches = Provider.GetStatusBranchNames();
+	// A submodule has its own upstream and does not inherit project branch policy.
+	const TArray<FString> StatusBranches = bProjectRoot ? Provider.GetStatusBranchNames() : TArray<FString>{};
 
 	TSet<FString> BranchesToDiff{ StatusBranches };
 
@@ -1883,16 +1937,12 @@ void CheckRemote(
 	const FString AbsoluteBinariesDirPath = FPaths::Combine(AbsoluteProjectDirPath, "Binaries/");
 	const FString AbsoluteChecksumFilePath = FPaths::Combine(AbsoluteProjectDirPath, ".checksum");
 
-	//const TArray<FString>& RelativeFiles = RelativeFilenames(Files, InRepositoryRoot);
-	// Get the full remote status of the Content and Plugins folder, since it's the only lockable folder we track in editor.
-	// This shows any new files as well.
-	// Also update the status of `.checksum`.
-	const TArray<FString> FilesToDiff{
-		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()),
-		AbsoluteChecksumFilePath,
-		AbsoluteBinariesDirPath,
-		AbsolutePluginsDirPath,
-	};
+	// Restrict project comparisons to assets and build artifacts. Submodules own a separate tree.
+	const TArray<FString> FilesToDiff = bProjectRoot ? TArray<FString>{ FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()),
+																		AbsoluteChecksumFilePath,
+																		AbsoluteBinariesDirPath,
+																		AbsolutePluginsDirPath }
+													 : TArray<FString>{ InRepositoryRoot };
 
 	TArray<FString> ParametersLog{ TEXT("--pretty="), TEXT("--name-only"), TEXT(""), TEXT("--") };
 	for (auto& Branch : BranchesToDiff)
@@ -2219,7 +2269,11 @@ bool RunUpdateStatus(
 		return false;
 	}
 	TArray<FString> StatusFiles = InFiles;
-	const FString StatusRepositoryRoot = bPreparedFiles ? InRepositoryRoot : ChangeRepositoryRootIfSubmodule(StatusFiles, InPathToGitBinary, InRepositoryRoot);
+	FString StatusRepositoryRoot = InRepositoryRoot;
+	if (!bPreparedFiles && !PrepareRepositoryFiles(StatusFiles, InPathToGitBinary, InRepositoryRoot, true, StatusRepositoryRoot, OutErrorMessages))
+	{
+		return false;
+	}
 	if (InFiles.Num() > 0 && StatusFiles.Num() == 0)
 	{
 		return true;

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T21:41:29-03:00
+//  Modification Date : 2026-12-29T02:51:48-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -61,10 +61,17 @@ FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(
 	PathToGitRoot = Provider.GetPathToGitRoot();
 }
 
-void FAmethystGitSourceControlCommand::UpdateRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths)
+bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFilePaths)
 {
-	PathToRepositoryRoot = AmethystGitSourceControlUtils::ChangeRepositoryRootIfSubmodule(AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot);
-	PathToGitRoot = PathToRepositoryRoot;
+	FString Owner;
+	if (!AmethystGitSourceControlUtils::PrepareRepositoryFiles(
+			AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot, Operation->GetName() == "UpdateStatus", Owner, ResultInfo.ErrorMessages))
+	{
+		return false;
+	}
+	PathToRepositoryRoot = Owner;
+	PathToGitRoot = Owner;
+	return true;
 }
 
 static thread_local FAmethystGitSourceControlCommand* ActiveGitQuery = nullptr;
@@ -155,9 +162,9 @@ bool FAmethystGitSourceControlCommand::ExecuteWorker()
 	{
 		bResult = true;
 		const bool bExplicitSelection = !Files.IsEmpty();
-		if (bPrepareFiles)
+		if (bPrepareFiles && !PrepareFiles(Files))
 		{
-			UpdateRepositoryRootIfSubmodule(Files);
+			return false;
 		}
 		if (!IsCanceled() && (!bExplicitSelection || !Files.IsEmpty()))
 		{

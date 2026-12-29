@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-28T20:54:59-03:00
+//  Modification Date : 2026-12-29T02:49:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -72,24 +72,16 @@ namespace AmethystGitSourceControlUtils
 {
 
 /**
- * @brief Resolve a nested Git worktree for the selection.
- *
- * @param[in] AbsoluteFilePaths Files selected for this operation.
- * @param[in] PathToGitBinary Configured Git executable.
- * @param[in] PathToRepositoryRoot Original repository root.
- * @return The nested root when the selection belongs to one submodule, otherwise the original root.
+ * Resolve one repository for a complete selection before dispatching any work.
+ * @param[in,out] Files Absolute selection, filtered for ignored files on success.
+ * @param[in] Git Configured Git executable.
+ * @param[in] Root Project worktree root, including monorepo ancestors.
+ * @param[in] bStatusOnly Allow background status requests to omit unrelated paths.
+ * @param[out] OutRoot Project root or a verified submodule root.
+ * @param[out] Errors Diagnostics for rejected requests.
+ * @return False if the selection crosses repository boundaries or preparation was canceled.
  */
-FString ChangeRepositoryRootIfSubmodule(TArray<FString>& AbsoluteFilePaths, const FString& PathToGitBinary, const FString& PathToRepositoryRoot);
-
-/**
- * @brief Resolve a nested Git worktree for the selection.
- *
- * @param[in] AbsoluteFilePath File selected for this operation.
- * @param[in] PathToGitBinary Configured Git executable.
- * @param[in] PathToRepositoryRoot Original repository root.
- * @return The nested root when the selection belongs to one submodule, otherwise the original root.
- */
-FString ChangeRepositoryRootIfSubmodule(FString& AbsoluteFilePath, const FString& PathToGitBinary, const FString& PathToRepositoryRoot);
+bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors);
 
 /**
  * Find the path to the Git binary, looking into a few places (standalone Git install, and other common tools embedding Git)

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:42:10-03:00
-//  Modification Date : 2026-12-28T21:41:29-03:00
+//  Modification Date : 2026-12-29T02:52:09-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -30,6 +30,7 @@
 
 #include "Operations/IAmethystGitSourceControlWorker.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "SourceControlOperations.h"
 
 namespace
@@ -51,6 +52,43 @@ public:
 } // namespace
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystRepositorySelectionTest, "Amethyst.Git.Async.RepositorySelection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystRepositorySelectionTest::RunTest(const FString& Parameters)
+{
+	const auto Worker = MakeShared<FPreparationTestWorker, ESPMode::ThreadSafe>();
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("BoundaryRoot"));
+	const FString Local = Root / TEXT("Content/A.uasset");
+	const FString Other = Root + TEXT("-Other/B.uasset");
+	const auto Reject = [&](TArray<FString> Files)
+	{
+		FAmethystGitSourceControlCommand Request(ISourceControlOperation::Create<FMarkForAdd>(), Worker);
+		Request.PathToGitBinary.Reset();
+		Request.PathToRepositoryRoot = Root;
+		Request.Files = MoveTemp(Files);
+		Request.bPrepareFiles = true;
+		TestFalse(TEXT("Invalid write fails"), Request.DoWork());
+		TestFalse(TEXT("No partial write"), Request.bWorkerExecuted);
+		TestFalse(TEXT("Caller receives a diagnostic"), Request.ResultInfo.ErrorMessages.IsEmpty());
+	};
+	Reject({ Local, Other });
+	Reject({ Other, Local });
+	Reject({ Root / TEXT("../Outside.uasset") });
+	Reject({ Root / TEXT(".git/config") });
+	TestEqual(TEXT("No write was dispatched"), Worker->Calls, 0);
+
+	FAmethystGitSourceControlCommand Status(ISourceControlOperation::Create<FUpdateStatus>(), Worker);
+	Status.PathToGitBinary.Reset();
+	Status.PathToRepositoryRoot = Root;
+	Status.Files = { Other, Local };
+	Status.bPrepareFiles = true;
+	TestTrue(TEXT("Status accepts a partial selection"), Status.DoWork());
+	TestTrue(TEXT("Only the local path survives"), Status.Files.Num() == 1 && Status.Files[0] == Local);
+	TestEqual(TEXT("Only one status request"), Worker->Calls, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystFilteredSelectionTest, "Amethyst.Git.Async.FilteredSelection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAmethystFilteredSelectionTest::RunTest(const FString& Parameters)
@@ -61,7 +99,6 @@ bool FAmethystFilteredSelectionTest::RunTest(const FString& Parameters)
 	Filtered.PathToRepositoryRoot = TEXT("UnrelatedRoot");
 	Filtered.Files.Add(TEXT("OutsideRepository.uasset"));
 	Filtered.bPrepareFiles = true;
-	AddExpectedError(TEXT("Can't find directory path for file"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestTrue(TEXT("Filtered selection succeeds"), Filtered.DoWork());
 	Filtered.Cancel();
 	TestFalse(TEXT("Late cancellation cannot replace a successful result"), Filtered.IsCanceled());
