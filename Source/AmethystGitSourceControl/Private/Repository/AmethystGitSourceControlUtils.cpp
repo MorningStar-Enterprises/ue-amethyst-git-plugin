@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T22:21:34-03:00
+//  Modification Date : 2026-12-28T22:52:42-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1310,14 +1310,8 @@ public:
 			return;
 		}
 
-		if (IndexState == ' ')
-		{
-			TreeState = ETreeState::Working;
-		}
-		else if (WCopyState == ' ')
-		{
-			TreeState = ETreeState::Staged;
-		}
+		// Match changelist precedence when both columns contain changes (e.g. MM).
+		TreeState = IndexState == ' ' ? ETreeState::Working : ETreeState::Staged;
 
 		if (IndexState == '?' || WCopyState == '?')
 		{
