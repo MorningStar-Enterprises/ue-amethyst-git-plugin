@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T03:05:31-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -295,14 +295,6 @@ void UpdateFileStagingOnSaved(const FString& Filename, UPackage* Pkg, FObjectPos
  * @return True when queued. Git completion is asynchronous.
  */
 bool UpdateFileStagingOnSavedInternal(const FString& Filename);
-
-/**
- * @brief Update cached file state after a package rename.
- *
- * @param[in] InAssetData Renamed asset metadata.
- * @param[in] InOldName Previous asset name.
- */
-void UpdateStateOnAssetRename(const FAssetData& InAssetData, const FString& InOldName);
 
 #if ENGINE_MAJOR_VERSION == 5
 

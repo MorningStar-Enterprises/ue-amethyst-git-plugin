@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:42:10-03:00
-//  Modification Date : 2026-12-29T03:05:32-03:00
+//  Modification Date : 2026-12-29T03:35:07-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -65,6 +65,45 @@ bool FAmethystReconcileRootsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Only project and local plugin roots"), Roots.Num(), 2);
 	TestTrue(TEXT("Project assets remain discoverable"), Roots.Contains(Project / TEXT("Content/")));
 	TestTrue(TEXT("Project plugin assets remain discoverable"), Roots.Contains(Plugin));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystCopySelectionTest, "Amethyst.Git.Copy.RepositorySelection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystCopySelectionTest::RunTest(const FString& Parameters)
+{
+	const auto Worker = MakeShared<FPreparationTestWorker, ESPMode::ThreadSafe>();
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("CopyRoot"));
+	const FString Source = Root / TEXT("Content/Original.uasset");
+	const FString Target = Root / TEXT("Content/Nested/Moved.uasset");
+	const auto Check = [&](const FString& Destination, bool bValid)
+	{
+		const auto Copy = ISourceControlOperation::Create<FCopy>();
+		Copy->SetDestination(Destination);
+		FAmethystGitSourceControlCommand Request(Copy, Worker);
+		Request.PathToGitBinary.Reset();
+		Request.PathToRepositoryRoot = Root;
+		Request.Files = { Source };
+		Request.bPrepareFiles = true;
+		TestEqual(TEXT("Copy selection result"), Request.DoWork(), bValid);
+		if (bValid)
+		{
+			TestTrue(TEXT("Validate source and destination together"), Request.Files.Num() == 2 && Request.Files[0] == Source && Request.Files[1] == Target);
+		}
+		else
+		{
+			TestFalse(TEXT("Invalid copy cannot run"), Request.bWorkerExecuted);
+			TestFalse(TEXT("Invalid copy reports a reason"), Request.ResultInfo.ErrorMessages.IsEmpty());
+		}
+	};
+	Check(Target, true);
+	Check(FString(), false);
+	Check(Source, false);
+	Check(Root / TEXT("Content/../Content/Original.uasset"), false);
+	Check(Root / TEXT("../Other/Moved.uasset"), false);
+	Check(Root / TEXT(".git/config"), false);
+	TestEqual(TEXT("Only one valid copy"), Worker->Calls, 1);
 	return true;
 }
 

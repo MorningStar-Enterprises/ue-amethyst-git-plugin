@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:16:45-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -46,7 +46,8 @@
 #include "ScopedSourceControlProgress.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "UObject/ObjectRedirector.h"
 #include "Async/Async.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
@@ -111,8 +112,43 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 #endif
 	if (!RenamedHandle.IsValid())
 	{
-		FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		RenamedHandle = Registry.Get().OnAssetRenamed().AddStatic(&AmethystGitSourceControlUtils::UpdateStateOnAssetRename);
+		RenamedHandle = IAssetTools::Get().OnAssetPostRename().AddLambda(
+			[this](const TArray<FAssetRenameData>& Renames)
+			{
+				if (!IsInGameThread() || !IsEnabled() || bClosing || IsEngineExitRequested())
+				{
+					return;
+				}
+				for (const FAssetRenameData& Rename : Renames)
+				{
+					UObject* Asset = Rename.Asset.Get();
+					if (!Asset || Rename.bOnlyFixSoftReferences || !Rename.OldObjectPath.IsValid() || FSoftObjectPath(Asset) != Rename.NewObjectPath)
+					{
+						continue;
+					}
+					UPackage* Package = Asset->GetOutermost();
+					if (Package->IsDirty() || Package->HasAnyFlags(RF_Transient) || !Asset->IsAsset())
+					{
+						continue;
+					}
+					const FString Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+					FString Source, Destination;
+					if (!FPackageName::TryConvertLongPackageNameToFilename(Rename.OldObjectPath.GetLongPackageName(), Source, Extension) ||
+						!FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), Destination, Extension) || !FPaths::FileExists(Destination))
+					{
+						continue;
+					}
+					const auto Op = ISourceControlOperation::Create<FAmethystGitStageRename>();
+					Op->SetDestination(Destination);
+					// A rename can leave a redirector or remove the source entirely. Never stage unrelated source edits.
+					if (FPaths::FileExists(Source))
+					{
+						const auto* Redirector = FindObject<UObjectRedirector>(nullptr, *Rename.OldObjectPath.ToString());
+						Op->bStageRedirector = Redirector && Redirector->DestinationObject == Asset && !Redirector->GetOutermost()->IsDirty();
+					}
+					static_cast<ISourceControlProvider&>(*this).Execute(Op, Source);
+				}
+			});
 	}
 
 	// bForceConnection: not used anymore
@@ -422,11 +458,11 @@ void FAmethystGitSourceControlProvider::Close()
 	SavedHandle.Reset();
 	PendingMergeSave.Reset();
 #endif
-	if (FAssetRegistryModule* Registry = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+	if (RenamedHandle.IsValid())
 	{
-		if (IAssetRegistry* Assets = Registry->TryGet())
+		if (auto* Tools = FModuleManager::GetModulePtr<FAssetToolsModule>(TEXT("AssetTools")))
 		{
-			Assets->OnAssetRenamed().Remove(RenamedHandle);
+			Tools->Get().OnAssetPostRename().Remove(RenamedHandle);
 		}
 	}
 	RenamedHandle.Reset();

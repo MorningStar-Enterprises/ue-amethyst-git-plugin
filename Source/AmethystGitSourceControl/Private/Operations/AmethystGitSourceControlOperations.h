@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T23:04:35-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -33,6 +33,7 @@
 #include "AmethystGitSourceControlState.h"
 
 #include "ISourceControlOperation.h"
+#include "SourceControlOperations.h"
 
 /**
  * Internal operation used to fetch from remote
@@ -179,6 +180,14 @@ public:
 
 	/** Map of filenames to history */
 	TMap<FString, TAmethystGitSourceControlHistory> Histories;
+};
+
+/** A completed editor rename, including a verified redirector when one was saved. */
+class FAmethystGitStageRename final : public FCopy
+{
+public:
+	virtual FName GetName() const override { return TEXT("AmethystStageRename"); }
+	bool bStageRedirector = false;
 };
 
 /** Copy or Move operation on a single file */

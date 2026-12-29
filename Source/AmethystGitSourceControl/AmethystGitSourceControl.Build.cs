@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:15:48-03:00
+//  Modification Date : 2026-12-29T03:35:07-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -38,6 +38,7 @@ public class AmethystGitSourceControl : ModuleRules
 				"DesktopWidgets",
 				"EditorStyle",
 				"UnrealEd",
+				"AssetTools",
 				"SourceControlWindows",
 				"Projects"
 			}

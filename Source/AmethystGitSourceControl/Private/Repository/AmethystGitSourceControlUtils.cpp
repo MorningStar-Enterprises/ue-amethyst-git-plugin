@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:05:31-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -2374,27 +2374,6 @@ bool UpdateFileStagingOnSavedInternal(const FString& Filename)
 	return Module && Module->GetProvider().QueueSavedFile(Filename);
 }
 #endif
-
-void UpdateStateOnAssetRename(const FAssetData& InAssetData, const FString& InOldName)
-{
-	FAmethystGitSourceControlModule* Module = FAmethystGitSourceControlModule::GetThreadSafe();
-	if (!Module)
-	{
-		return;
-	}
-	FAmethystGitSourceControlProvider& Provider = Module->GetProvider();
-	if (!Provider.IsGitAvailable())
-	{
-		return;
-	}
-	TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> State = Provider.GetStateInternal(InOldName);
-
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
-	State->LocalFilename = InAssetData.GetObjectPathString();
-#else
-	State->LocalFilename = InAssetData.ObjectPath.ToString();
-#endif
-}
 
 // Run a Git `cat-file --filters` command to dump the binary content of a revision into a file.
 bool RunDumpToFile(

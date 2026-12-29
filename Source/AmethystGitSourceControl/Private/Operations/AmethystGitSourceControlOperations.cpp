@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T23:09:12-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1241,43 +1241,47 @@ FName FAmethystGitCopyWorker::GetName() const
 
 bool FAmethystGitCopyWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 {
-	check(InCommand.Operation->GetName() == GetName());
-
-	// Copy or Move operation on a single file : Git does not need an explicit copy nor move,
-	// but after a Move the Editor create a redirector file with the old asset name that points to the new asset.
-	// The redirector needs to be committed with the new asset to perform a real rename.
-	// => the following is to "MarkForAdd" the redirector, but it still need to be committed by selecting the whole directory and "check-in"
-	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(
-		TEXT("add"),
-		InCommand.PathToGitBinary,
-		InCommand.PathToRepositoryRoot,
-		FAmethystGitSourceControlModule::GetEmptyStringArray(),
-		InCommand.Files,
-		InCommand.ResultInfo.InfoMessages,
-		InCommand.ResultInfo.ErrorMessages);
-
-	if (InCommand.bCommandSuccessful)
+	using namespace AmethystGitSourceControlUtils;
+	if (InCommand.Files.Num() != 2)
 	{
-		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Added, ETreeState::Staged);
+		return false;
 	}
-	else
+	const auto Copy = StaticCastSharedRef<FCopy>(InCommand.Operation);
+	const bool bRename = Copy->GetName() == "AmethystStageRename";
+	const FString& Destination = InCommand.Files[1];
+	if (!FPaths::FileExists(Destination))
 	{
-		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
-		const bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(
+		// AssetTools requests a branch before saving. Only the post-rename event can confirm the write.
+		if (!bRename && Copy->CopyMethod == FCopy::ECopyMethod::Branch && Copy->ResolveMethod == FCopy::EResolveMethod::AcceptSource)
+		{
+			return true;
+		}
+		InCommand.ResultInfo.ErrorMessages.Add(FString::Printf(TEXT("Copy destination was not saved: %s"), *Destination));
+		return false;
+	}
+	TArray<FString> Paths{ Destination };
+	const bool bRedirector = bRename && StaticCastSharedRef<FAmethystGitStageRename>(Copy)->bStageRedirector;
+	if (bRedirector)
+	{
+		Paths.Add(InCommand.Files[0]);
+	}
+	if (!RunCommand(
+			TEXT("--literal-pathspecs add"),
 			InCommand.PathToGitBinary,
 			InCommand.PathToRepositoryRoot,
-			InCommand.bUsingGitLfsLocking,
-			InCommand.Files,
-			InCommand.ResultInfo.ErrorMessages,
-			UpdatedStates);
-		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
-		if (bSuccess)
-		{
-			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
-		}
+			{ TEXT("--") },
+			Paths,
+			InCommand.ResultInfo.InfoMessages,
+			InCommand.ResultInfo.ErrorMessages))
+	{
+		return false;
 	}
-
-	return InCommand.bCommandSuccessful;
+	CollectNewStates({ Destination }, States, EFileState::Added, ETreeState::Staged);
+	if (bRedirector)
+	{
+		CollectNewStates({ InCommand.Files[0] }, States, EFileState::Modified, ETreeState::Staged);
+	}
+	return true;
 }
 
 bool FAmethystGitCopyWorker::UpdateStates() const

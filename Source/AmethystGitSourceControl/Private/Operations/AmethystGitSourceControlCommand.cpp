@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T02:51:48-03:00
+//  Modification Date : 2026-12-29T03:33:46-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -33,6 +33,7 @@
 #include "AmethystGitSourceControlModule.h"
 #include "AmethystGitSourceControlUtils.h"
 #include "Repository/AmethystGitRepository.h"
+#include "SourceControlOperations.h"
 
 FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(
 	const TSharedRef<class ISourceControlOperation, ESPMode::ThreadSafe>& InOperation,
@@ -63,10 +64,27 @@ FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(
 
 bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFilePaths)
 {
+	const bool bCopy = Operation->GetName() == "Copy" || Operation->GetName() == "AmethystStageRename";
+	if (bCopy)
+	{
+		const FString& Destination = StaticCastSharedRef<FCopy>(Operation)->GetDestination();
+		if (AbsoluteFilePaths.Num() != 1 || Destination.IsEmpty())
+		{
+			ResultInfo.ErrorMessages.Add(TEXT("A copy requires one source and one destination."));
+			return false;
+		}
+		// Validate both paths against the original project root before choosing a worktree.
+		AbsoluteFilePaths.Add(FPaths::ConvertRelativePathToFull(Destination));
+	}
 	FString Owner;
 	if (!AmethystGitSourceControlUtils::PrepareRepositoryFiles(
 			AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot, Operation->GetName() == "UpdateStatus", Owner, ResultInfo.ErrorMessages))
 	{
+		return false;
+	}
+	if (bCopy && (AbsoluteFilePaths.Num() != 2 || FPaths::IsSamePath(AbsoluteFilePaths[0], AbsoluteFilePaths[1])))
+	{
+		ResultInfo.ErrorMessages.Add(TEXT("Cannot stage a copy with ignored or identical paths."));
 		return false;
 	}
 	PathToRepositoryRoot = Owner;
