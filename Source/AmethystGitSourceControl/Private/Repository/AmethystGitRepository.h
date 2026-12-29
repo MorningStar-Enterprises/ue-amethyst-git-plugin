@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T02:49:53-03:00
+//  Modification Date : 2026-12-29T03:05:31-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -70,6 +70,13 @@ struct FGitVersion;
 
 namespace AmethystGitSourceControlUtils
 {
+/**
+ * @param[in] ProjectDirectory Absolute directory of the active project.
+ * @param[in] PluginContentDirectories Content roots of enabled plugins.
+ * @return The project's Content directory and unique plugin roots inside the project.
+ */
+TArray<FString> GetProjectContentDirectories(const FString& ProjectDirectory, const TArray<FString>& PluginContentDirectories);
+
 
 /**
  * Resolve one repository for a complete selection before dispatching any work.

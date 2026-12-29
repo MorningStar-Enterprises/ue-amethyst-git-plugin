@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T20:54:59-03:00
+//  Modification Date : 2026-12-29T03:07:45-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -360,6 +360,10 @@ private:
 	TAtomic<bool> bClosing{ false };
 	double NextFetchTime = 0.0;
 	FDelegateHandle PreExitHandle;
+	/** Expires when another integration replaces our single-cast project delegate. */
+	TWeakPtr<struct FSourceControlProjectInfo> ReconcileProject;
+	/** Match the native project filter to the active provider and LFS locking settings. */
+	void RefreshReconcileProject();
 	/** Only valid during the synchronous Blueprint merge and its immediate save. */
 	TSharedPtr<struct FGitPendingMergeSave> PendingMergeSave;
 	bool bCompletingMergeSave = false;

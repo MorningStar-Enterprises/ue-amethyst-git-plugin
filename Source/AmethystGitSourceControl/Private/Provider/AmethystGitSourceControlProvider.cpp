@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T02:51:48-03:00
+//  Modification Date : 2026-12-29T03:07:45-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -149,6 +149,49 @@ void FAmethystGitSourceControlProvider::UpdateSettings()
 	const FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
 	bUsingGitLfsLocking = AmethystGitSourceControl.AccessSettings().IsUsingGitLfsLocking();
 	LockUser = AmethystGitSourceControl.AccessSettings().GetLfsUserName();
+	RefreshReconcileProject();
+}
+
+/** Scope native asset discovery to the active project without changing checkout semantics. */
+void FAmethystGitSourceControlProvider::RefreshReconcileProject()
+{
+	if (bClosing || !IsAvailable() || !UsesLocalReadOnlyState())
+	{
+		if (ReconcileProject.IsValid())
+		{
+			ReconcileProject.Reset();
+			if (ISourceControlModule* SourceControl = FModuleManager::GetModulePtr<ISourceControlModule>(TEXT("SourceControl")))
+			{
+				SourceControl->UnregisterCustomProjectsDelegate();
+			}
+		}
+		return;
+	}
+	if (IsRunningCommandlet() || !FPaths::IsProjectFilePathSet() || ReconcileProject.IsValid())
+	{
+		return;
+	}
+	ISourceControlModule& SourceControl = ISourceControlModule::Get();
+	if (&SourceControl.GetProvider() != this || !SourceControl.GetCustomProjects().IsEmpty())
+	{
+		return;
+	}
+	// Keep the trailing separator so UE continues using the default uncontrolled changelist file.
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()) / TEXT("");
+	TArray<FString> Plugins;
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+	{
+		Plugins.Add(Plugin->GetContentDir());
+	}
+	const auto Project = MakeShared<FSourceControlProjectInfo>(Directory);
+	Project->ContentDirectories = AmethystGitSourceControlUtils::GetProjectContentDirectories(Directory, Plugins);
+	ReconcileProject = Project;
+	SourceControl.RegisterCustomProjectsDelegate(
+		FSourceControlCustomProjectsDelegate::CreateLambda(
+			[Project]()
+			{
+				return TArray<FSourceControlProjectInfo>{ *Project };
+			}));
 }
 
 void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
@@ -265,12 +308,14 @@ void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 				}
 				NextFetchTime = FPlatformTime::Seconds() + 30.0;
 				bGitRepositoryFound = true;
+				RefreshReconcileProject();
 			};
 		}
 		return [this]()
 		{
 			UE_LOG(LogSourceControl, Error, TEXT("Failed to update repo on initialization."));
 			bGitRepositoryFound = false;
+			RefreshReconcileProject();
 		};
 	};
 
@@ -371,6 +416,7 @@ void FAmethystGitSourceControlProvider::Close()
 	}
 	FCoreDelegates::OnEnginePreExit.Remove(PreExitHandle);
 	PreExitHandle.Reset();
+	RefreshReconcileProject();
 #if ENGINE_MAJOR_VERSION == 5
 	UPackage::PackageSavedWithContextEvent.Remove(SavedHandle);
 	SavedHandle.Reset();

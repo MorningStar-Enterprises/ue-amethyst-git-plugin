@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:42:10-03:00
-//  Modification Date : 2026-12-29T02:52:09-03:00
+//  Modification Date : 2026-12-29T03:05:32-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -31,6 +31,7 @@
 #include "Operations/IAmethystGitSourceControlWorker.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Repository/AmethystGitRepository.h"
 #include "SourceControlOperations.h"
 
 namespace
@@ -50,6 +51,22 @@ public:
 	int32 Calls = 0;
 };
 } // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystReconcileRootsTest, "Amethyst.Git.Reconcile.ContentRoots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystReconcileRootsTest::RunTest(const FString& Parameters)
+{
+	const FString Parent = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+	const FString Project = Parent / TEXT("Game/");
+	const FString Plugin = Project / TEXT("Plugins/Local/Content/");
+	const TArray<FString> Roots = AmethystGitSourceControlUtils::GetProjectContentDirectories(
+		Project, { Plugin, Plugin, Parent / TEXT("Engine/Content/"), Parent / TEXT("GameOther/Content/"), Project / TEXT("../Shared/Content/") });
+	TestEqual(TEXT("Only project and local plugin roots"), Roots.Num(), 2);
+	TestTrue(TEXT("Project assets remain discoverable"), Roots.Contains(Project / TEXT("Content/")));
+	TestTrue(TEXT("Project plugin assets remain discoverable"), Roots.Contains(Plugin));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystRepositorySelectionTest, "Amethyst.Git.Async.RepositorySelection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
