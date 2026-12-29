@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T20:57:55-03:00
+//  Modification Date : 2026-12-28T22:48:40-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -705,7 +705,7 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 	if (!RunLFSCommand(TEXT("locks"), Root, Command.PathToGitBinary, { TEXT("--verify") }, {}, Rows, Errors) || !ParseVerifiedLocks(Root, Files, Rows, Owned))
 	{
 		Cache.Invalidate(Root);
-		Errors.Add(TEXT("Local revert completed, but Git LFS ownership could not be verified. Check git lfs locks."));
+		Errors.Add(TEXT("Git LFS lock ownership could not be verified. Check git lfs locks."));
 		return false;
 	}
 
@@ -721,7 +721,7 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 		else
 		{
 			Errors.Append(UnlockErrors);
-			Errors.Add(FString::Printf(TEXT("Reverted '%s' locally, but Git LFS could not release its lock."), *Lock.Key));
+			Errors.Add(FString::Printf(TEXT("Git LFS could not release the lock on '%s'."), *Lock.Key));
 			bSuccess = false;
 		}
 	}
@@ -738,9 +738,22 @@ bool FAmethystGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InComma
 {
 	InCommand.bCommandSuccessful = true;
 
-	// Filter files by status
-	const bool bRevertAll = InCommand.Files.Num() == 0;
-	if (bRevertAll)
+	const bool bSoftRevert = StaticCastSharedRef<FRevert>(InCommand.Operation)->IsSoftRevert();
+	const bool bRevertAll = InCommand.Files.IsEmpty();
+	if (bSoftRevert)
+	{
+		// Soft revert releases checkout only. Never run local restore, index or cleanup commands.
+		if (bRevertAll)
+		{
+			InCommand.ResultInfo.ErrorMessages.Add(TEXT("Soft revert requires an explicit file selection."));
+			return false;
+		}
+		if (!InCommand.bUsingGitLfsLocking)
+		{
+			return true;
+		}
+	}
+	else if (bRevertAll)
 	{
 		TArray<FString> Params;
 		Params.Add(TEXT("--hard"));
@@ -830,8 +843,7 @@ bool FAmethystGitRevertWorker::Execute(FAmethystGitSourceControlCommand& InComma
 		}
 	}
 
-	// This is all the files we "asked" to revert, in the case of InCommand.Files everything *should* be changed
-	// in the case where we didn't pass in any files, we ran a revert on the repository root, so we should refresh everything
+	// Only a full repository revert can expand the selection to every cached file.
 	const TArray<FString>& RequestedReverts = bRevertAll ? FAmethystGitSourceControlModule::Get().GetProvider().GetFilesInCache() : InCommand.Files;
 	if (RequestedReverts.IsEmpty())
 	{

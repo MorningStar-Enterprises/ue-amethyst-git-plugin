@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T03:51:09-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T22:48:40-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -31,6 +31,8 @@
 #include "Provider/AmethystGitSourceControlChangelistState.h"
 #include "AmethystGitSourceControlModule.h"
 #include "Operations/AmethystGitSourceControlOperations.h"
+#include "Operations/AmethystGitSourceControlCommand.h"
+#include "SourceControlOperations.h"
 #include "AmethystGitSourceControlProvider.h"
 #include "AmethystGitSourceControlState.h"
 #include "Lfs/AmethystGitLockedFilesCache.h"
@@ -120,6 +122,29 @@ bool FAmethystRevertListsTest::RunTest(const FString& Parameters)
 	}
 	Provider.RemoveFileFromIgnoreForceCache(File);
 	Provider.RemoveFileFromCache(File);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystSoftRevertTest, "Amethyst.Git.Revert.SoftSelection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystSoftRevertTest::RunTest(const FString& Parameters)
+{
+	const auto Operation = ISourceControlOperation::Create<FRevert>();
+	Operation->SetSoftRevert(true);
+	const auto Worker = MakeShared<FAmethystGitRevertWorker, ESPMode::ThreadSafe>();
+	FAmethystGitSourceControlCommand Command(Operation, Worker);
+	// Keep this test independent of the open project even if selection handling regresses.
+	Command.PathToGitBinary.Reset();
+	Command.PathToRepositoryRoot = FPaths::ProjectSavedDir() / FGuid::NewGuid().ToString();
+	Command.PathToGitRoot = Command.PathToRepositoryRoot;
+	Command.bUsingGitLfsLocking = false;
+	TestFalse(TEXT("An empty soft selection cannot revert the repository"), Worker->Execute(Command));
+	TestTrue(TEXT("The missing selection is reported"), !Command.ResultInfo.ErrorMessages.IsEmpty());
+	Command.ResultInfo.ErrorMessages.Reset();
+	Command.Files.Add(Command.PathToRepositoryRoot / TEXT("Local.uasset"));
+	TestTrue(TEXT("Without locking there is no checkout to release"), Worker->Execute(Command));
+	TestTrue(TEXT("No Git command required"), Command.ResultInfo.ErrorMessages.IsEmpty());
 	return true;
 }
 
