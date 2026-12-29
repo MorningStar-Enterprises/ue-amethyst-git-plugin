@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T23:04:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -80,6 +80,8 @@ void FAmethystGitSourceControlModule::StartupModule()
 		"MarkForAdd", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitMarkForAddWorker>));
 	AmethystGitSourceControlProvider.RegisterWorker("Delete", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitDeleteWorker>));
 	AmethystGitSourceControlProvider.RegisterWorker("Revert", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitRevertWorker>));
+	AmethystGitSourceControlProvider.RegisterWorker(
+		"RevertUnchanged", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitRevertUnchangedWorker>));
 	AmethystGitSourceControlProvider.RegisterWorker("Sync", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitSyncWorker>));
 	AmethystGitSourceControlProvider.RegisterWorker("Fetch", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitFetchWorker>));
 	AmethystGitSourceControlProvider.RegisterWorker("CheckIn", FGetAmethystGitSourceControlWorker::CreateStatic(&CreateWorker<FAmethystGitCheckInWorker>));

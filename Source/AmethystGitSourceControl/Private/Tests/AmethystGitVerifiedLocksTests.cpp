@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T03:51:09-03:00
-//  Modification Date : 2026-12-28T22:48:40-03:00
+//  Modification Date : 2026-12-28T23:04:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -122,6 +122,35 @@ bool FAmethystRevertListsTest::RunTest(const FString& Parameters)
 	}
 	Provider.RemoveFileFromIgnoreForceCache(File);
 	Provider.RemoveFileFromCache(File);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystUnchangedTest, "Amethyst.Git.Revert.Unchanged", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystUnchangedTest::RunTest(const FString& Parameters)
+{
+	const auto Operation = ISourceControlOperation::Create<FRevertUnchanged>();
+	const auto Worker = MakeShared<FAmethystGitRevertUnchangedWorker, ESPMode::ThreadSafe>();
+	FAmethystGitSourceControlCommand Command(Operation, Worker);
+	Command.bUsingGitLfsLocking = true;
+	TestTrue(TEXT("Empty selection does nothing"), Worker->Execute(Command));
+	TSet<FString> Clean;
+	const TArray<FString> Tracked = { TEXT("H With spaces.uasset"),
+									  TEXT("H Staged"),
+									  TEXT("H Working"),
+									  TEXT("H Mixed"),
+									  TEXT("H Deleted"),
+									  TEXT("S Sparse"),
+									  TEXT("h Assumed"),
+									  TEXT("M Conflict") };
+	TestTrue(
+		TEXT("Parse status selection"),
+		Worker->SelectCleanFiles(
+			Tracked, { TEXT("A  Staged"), TEXT(" M Working"), TEXT("MM Mixed"), TEXT(" D Deleted"), TEXT("?? Untracked"), TEXT("UU Conflict") }, Clean));
+	TestTrue(TEXT("Only clean tracked paths"), Clean.Num() == 1 && Clean.Contains(TEXT("With spaces.uasset")));
+	TestFalse(TEXT("Reject ambiguous input"), Worker->SelectCleanFiles(Tracked, { TEXT("bad") }, Clean));
+	TestTrue(TEXT("No partial selection"), Clean.IsEmpty());
 	return true;
 }
 

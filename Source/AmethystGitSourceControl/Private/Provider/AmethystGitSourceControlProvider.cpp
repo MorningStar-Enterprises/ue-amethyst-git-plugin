@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T21:41:29-03:00
+//  Modification Date : 2026-12-28T23:04:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -650,6 +650,16 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute(
 	}
 
 	TArray<FString> AbsoluteFiles = SourceControlHelpers::AbsoluteFilenames(InFiles);
+
+	// Snapshot the selected list before dispatch. An empty list must never expand to the repository.
+	if (InOperation->GetName() == "RevertUnchanged" && InFiles.IsEmpty() && InChangelist.IsValid())
+	{
+		const auto List = StaticCastSharedPtr<FAmethystGitSourceControlChangelist>(InChangelist);
+		for (const auto& State : GetStateInternal(*List)->Files)
+		{
+			AbsoluteFiles.Add(State->GetFilename());
+		}
+	}
 
 	// Query to see if we allow this operation
 	TSharedPtr<IAmethystGitSourceControlWorker, ESPMode::ThreadSafe> Worker = CreateWorker(InOperation->GetName());

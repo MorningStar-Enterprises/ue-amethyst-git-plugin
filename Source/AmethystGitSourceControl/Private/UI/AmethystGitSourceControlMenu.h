@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T23:04:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -46,6 +46,8 @@ public:
 	void CommitClicked();
 	void PushClicked();
 	void SyncClicked();
+	/** Confirm release of unchanged project locks without restoring any asset. */
+	void ReleaseUnchangedClicked();
 	void RevertClicked();
 	void RefreshClicked();
 

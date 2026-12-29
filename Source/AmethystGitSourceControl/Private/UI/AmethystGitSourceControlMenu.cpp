@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T23:09:12-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -356,6 +356,56 @@ void FAmethystGitSourceControlMenu::PushClicked()
 	}
 }
 
+void FAmethystGitSourceControlMenu::ReleaseUnchangedClicked()
+{
+	auto& Provider = FAmethystGitSourceControlModule::Get().GetProvider();
+	if (!Provider.UsesCheckout() || OperationInProgressNotification.IsValid())
+	{
+		return;
+	}
+	TArray<FString> Files;
+	AmethystGitSourceControlUtils::GetLockedFiles(Provider.GetFilesInCache(), Files);
+	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	Files.RemoveAll(
+		[&](const FString& File)
+		{
+			FString Root;
+			return !FPaths::IsUnderDirectory(File, Project) || !AmethystGitSourceControlUtils::FindRootDirectory(FPaths::GetPath(File), Root) ||
+				!FPaths::IsSamePath(Root, Provider.GetPathToRepositoryRoot());
+		});
+	if (Files.IsEmpty())
+	{
+		FMessageDialog::Open(
+			EAppMsgType::Ok,
+			LOCTEXT("NoProjectLocks", "No locks of yours are listed in the project repository. Refresh revision control status and try again."));
+		return;
+	}
+	const FText Question = FText::Format(
+		LOCTEXT(
+			"ConfirmReleaseUnchanged",
+			"Check {0} cached project locks and release yours on unchanged files? Modified files and unsaved packages will be skipped."),
+		FText::AsNumber(Files.Num()));
+	if (FMessageDialog::Open(EAppMsgType::OkCancel, Question) != EAppReturnType::Ok)
+	{
+		return;
+	}
+	ISourceControlProvider& SourceControl = Provider;
+	const auto Operation = ISourceControlOperation::Create<FRevertUnchanged>();
+	const auto Result = SourceControl.Execute(
+		Operation,
+		Files,
+		EConcurrency::Asynchronous,
+		FSourceControlOperationComplete::CreateRaw(this, &FAmethystGitSourceControlMenu::OnSourceControlOperationComplete));
+	if (Result == ECommandResult::Succeeded)
+	{
+		DisplayInProgressNotification(Operation->GetInProgressString());
+	}
+	else
+	{
+		DisplayFailureNotification(Operation->GetName());
+	}
+}
+
 void FAmethystGitSourceControlMenu::RevertClicked()
 {
 	if (OperationInProgressNotification.IsValid())
@@ -661,6 +711,16 @@ void FAmethystGitSourceControlMenu::AddMenuExtension(FMenuBuilder& Builder)
 		FUIAction(
 			FExecuteAction::CreateRaw(this, &FAmethystGitSourceControlMenu::SyncClicked),
 			FCanExecuteAction::CreateRaw(this, &FAmethystGitSourceControlMenu::HaveRemoteUrl)));
+
+	if (FAmethystGitSourceControlModule::Get().GetProvider().UsesCheckout())
+	{
+		Builder.AddMenuEntry(
+			"GitReleaseUnchanged",
+			LOCTEXT("ReleaseUnchanged", "Release Unchanged Locks..."),
+			LOCTEXT("ReleaseUnchangedTooltip", "Verify and release your locks on unchanged files in the project repository."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateRaw(this, &FAmethystGitSourceControlMenu::ReleaseUnchangedClicked)));
+	}
 
 	Builder.AddMenuEntry(
 #if ENGINE_MAJOR_VERSION >= 5

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T23:04:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -131,6 +131,22 @@ public:
 
 	/** Temporary states for results */
 	TMap<const FString, FGitState> States;
+};
+
+/** Release only verified locks on clean, explicitly selected files. */
+class FAmethystGitRevertUnchangedWorker final : public FAmethystGitRevertWorker
+{
+public:
+	virtual FName GetName() const override;
+	virtual bool Execute(FAmethystGitSourceControlCommand& InCommand) override;
+
+	/**
+  * @param[in] Tracked Git ls-files -v rows from the selected paths.
+  * @param[in] Changes Porcelain v1 status rows with rename detection disabled.
+  * @param[out] Clean Tracked paths with no index or worktree changes.
+  * @return False if an ambiguous status row prevents safe selection.
+  */
+	static bool SelectCleanFiles(const TArray<FString>& Tracked, const TArray<FString>& Changes, TSet<FString>& Clean);
 };
 
 /** Git pull --rebase to update branch from its configured remote */

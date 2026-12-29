@@ -87,6 +87,7 @@ Verify both patterns with `git check-attr lockable -- "*.uasset" "*.umap"`. Both
 
 - **Check out** assets before editing. The Amethyst fork accepts mixed selections that include assets you already own. If Git LFS reports a batch failure, the provider verifies ownership and updates confirmed acquisitions. Another user's lock still blocks checkout.
 - **Compare** a Blueprint with a revision from History. LFS-backed comparisons require access to the historical object.
+- **Release Unchanged Locks...** in the Revision Control menu checks your cached locks in the project repository after confirmation. Use **Refresh** first if a lock is missing. In the changelist window, **Revert Unchanged** limits the check to the selected files or changelist. Both actions verify LFS ownership and skip files with staged changes, working tree edits or unsaved packages. Neither action creates a commit or restores file contents.
 - **Submit** changes after reviewing the file list and commit message. Submission can push local commits to the remote. Check the branch and upstream first.
 - **Sync** after saving your work. Review conflicts before resolving them. **Revert** discards local changes in the selected files.
 

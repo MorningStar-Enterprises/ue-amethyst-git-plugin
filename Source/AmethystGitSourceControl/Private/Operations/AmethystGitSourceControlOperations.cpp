@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T22:48:40-03:00
+//  Modification Date : 2026-12-28T23:09:12-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -33,6 +33,8 @@
 #include "Provider/AmethystGitSourceControlChangelistState.h"
 
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 #include "Modules/ModuleManager.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlModule.h"
@@ -692,6 +694,93 @@ void GroupFileCommandsForRevert(
 	}
 }
 
+bool FAmethystGitRevertUnchangedWorker::SelectCleanFiles(const TArray<FString>& Tracked, const TArray<FString>& Changes, TSet<FString>& Clean)
+{
+	Clean.Reset();
+	for (const FString& Row : Tracked)
+	{
+		// Lowercase and S entries can hide local edits (assume-unchanged and skip-worktree).
+		if (Row.StartsWith(TEXT("H "), ESearchCase::CaseSensitive) && Row.Len() > 2 && Row[2] != '"')
+		{
+			Clean.Add(Row.Mid(2));
+		}
+	}
+	for (const FString& Row : Changes)
+	{
+		if (Row.Len() < 4 || Row[2] != ' ' || Row[3] == '"')
+		{
+			Clean.Reset();
+			return false;
+		}
+		Clean.Remove(Row.Mid(3));
+	}
+	return true;
+}
+
+/**
+ * @param[in,out] Command Repository and diagnostics for the current request.
+ * @param[in,out] Owned Verified lock IDs, narrowed to clean files before unlock.
+ * @return False if Git could not establish a safe selection.
+ */
+static bool FilterUnchangedLocks(FAmethystGitSourceControlCommand& Command, TMap<FString, FString>& Owned)
+{
+	if (Owned.IsEmpty())
+	{
+		return true;
+	}
+	TArray<FString> Paths;
+	Owned.GetKeys(Paths);
+	TArray<FString> Tracked, Changes;
+	TSet<FString> Clean;
+	auto& Errors = Command.ResultInfo.ErrorMessages;
+	const FString& Root = Command.PathToGitRoot;
+	using namespace AmethystGitSourceControlUtils;
+	if (!RunCommand(
+			TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), Command.PathToGitBinary, Root, { TEXT("-v"), TEXT("--") }, Paths, Tracked, Errors) ||
+		!RunCommand(
+			TEXT("-c core.quotePath=false --literal-pathspecs --no-optional-locks status"),
+			Command.PathToGitBinary,
+			Root,
+			{ TEXT("--porcelain=v1"), TEXT("--no-renames"), TEXT("-uall"), TEXT("--") },
+			Paths,
+			Changes,
+			Errors) ||
+		!FAmethystGitRevertUnchangedWorker::SelectCleanFiles(Tracked, Changes, Clean))
+	{
+		Errors.Add(TEXT("Could not verify unchanged files. No locks were released."));
+		return false;
+	}
+	for (auto It = Owned.CreateIterator(); It; ++It)
+	{
+		FString Relative = It.Key();
+		if (!FPaths::FileExists(It.Key()) || !FPaths::MakePathRelativeTo(Relative, *(Root + TEXT("/"))) || !Clean.Contains(Relative))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	// Disk status cannot see unsaved edits in loaded packages.
+	if (!Owned.IsEmpty())
+	{
+		FAmethystGitSourceControlModule::Get().GetProvider().RunPackageTask(
+			[&Owned]()
+			{
+				for (auto It = Owned.CreateIterator(); It; ++It)
+				{
+					FString PackageName;
+					if (FPackageName::TryConvertFilenameToLongPackageName(It.Key(), PackageName))
+					{
+						const UPackage* Package = FindPackage(nullptr, *PackageName);
+						if (Package && Package->IsDirty())
+						{
+							It.RemoveCurrent();
+						}
+					}
+				}
+			});
+	}
+	return true;
+}
+
 /** Unlock only verified IDs. A replacement lock at the same path belongs to a different operation. */
 static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, const TArray<FString>& Files)
 {
@@ -709,6 +798,10 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 		return false;
 	}
 
+	if (Command.Operation->GetName() == "RevertUnchanged" && !FilterUnchangedLocks(Command, Owned))
+	{
+		return false;
+	}
 	bool bSuccess = true;
 	for (const auto& Lock : Owned)
 	{
@@ -727,6 +820,28 @@ static bool ReleaseRevertedLocks(FAmethystGitSourceControlCommand& Command, cons
 	}
 	Cache.Invalidate(Root);
 	return bSuccess;
+}
+
+FName FAmethystGitRevertUnchangedWorker::GetName() const
+{
+	return "RevertUnchanged";
+}
+
+bool FAmethystGitRevertUnchangedWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
+{
+	if (InCommand.Files.IsEmpty() || !InCommand.bUsingGitLfsLocking)
+	{
+		return true;
+	}
+	InCommand.bCommandSuccessful = ReleaseRevertedLocks(InCommand, InCommand.Files);
+	TMap<FString, FAmethystGitSourceControlState> Updated;
+	if (!AmethystGitSourceControlUtils::RunUpdateStatus(
+			InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, true, InCommand.Files, InCommand.ResultInfo.ErrorMessages, Updated))
+	{
+		return false;
+	}
+	AmethystGitSourceControlUtils::CollectNewStates(Updated, States);
+	return InCommand.bCommandSuccessful;
 }
 
 FName FAmethystGitRevertWorker::GetName() const
