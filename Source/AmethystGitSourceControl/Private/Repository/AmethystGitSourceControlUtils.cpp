@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T13:34:24-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -34,6 +34,7 @@
 
 #include "UI/AmethystGitMessageLog.h"
 #include "Operations/AmethystGitSourceControlCommand.h"
+#include "Operations/AmethystGitSourceControlOperations.h"
 #include "AmethystGitSourceControlModule.h"
 #include "AmethystGitSourceControlProvider.h"
 #include "HAL/PlatformProcess.h"
@@ -280,7 +281,21 @@ static TSet<FString> GetIgnoredPaths(const FString& Git, const FString& Root, co
 	return Ignored;
 }
 
-bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors)
+/** Resolve a normalized selection path without allowing Git metadata or symlink writes. */
+static FString ResolveFileOwner(FString& File, const FString& Git, const FString& Root, TMap<FString, FString>& Owners, bool bStatusOnly)
+{
+	FPaths::NormalizeFilename(File);
+	FString Owner;
+	if (FPaths::CollapseRelativeDirectories(File) && !File.Contains(TEXT("\"")) &&
+		!FPaths::GetCleanFilename(File).Equals(TEXT(".git"), ESearchCase::IgnoreCase))
+	{
+		Owner = ResolveSelectionOwner(File, Git, Root, Owners);
+	}
+	return !bStatusOnly && IFileManager::Get().IsSymlink(*File) ? FString() : Owner;
+}
+
+bool PrepareRepositoryFiles(
+	TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors, bool bDeferredBranch)
 {
 	OutRoot = Root;
 	TMap<FString, FString> Owners;
@@ -292,14 +307,8 @@ bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FS
 		{
 			return false;
 		}
-		FPaths::NormalizeFilename(File);
-		FString Owner;
-		if (FPaths::CollapseRelativeDirectories(File) && !File.Contains(TEXT("\"")) &&
-			!FPaths::GetCleanFilename(File).Equals(TEXT(".git"), ESearchCase::IgnoreCase))
-		{
-			Owner = ResolveSelectionOwner(File, Git, Root, Owners);
-		}
-		if (Owner.IsEmpty() || (!bStatusOnly && IFileManager::Get().IsSymlink(*File)))
+		const FString Owner = ResolveFileOwner(File, Git, Root, Owners, bStatusOnly);
+		if (Owner.IsEmpty())
 		{
 			if (bStatusOnly)
 			{
@@ -317,7 +326,7 @@ bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FS
 		Accepted.Add(MoveTemp(File));
 	}
 	Files = MoveTemp(Accepted);
-	if (!bStatusOnly)
+	if (!bStatusOnly && !bDeferredBranch)
 	{
 		const TSet<FString> Ignored = GetIgnoredPaths(Git, OutRoot, Files);
 		Files.RemoveAll(
@@ -327,6 +336,72 @@ bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FS
 			});
 	}
 	return true;
+}
+
+bool StageRenames(FAmethystGitSourceControlCommand& Command, const TArray<FAmethystGitRename>& Moves, TMap<const FString, FGitState>& States)
+{
+	const FString& Git = Command.PathToGitBinary;
+	const FString& Root = Command.PathToRepositoryRoot;
+	TMap<FString, FString> Owners;
+	TMap<FString, TArray<FAmethystGitRename>> Groups;
+	bool bSuccess = true;
+	for (FAmethystGitRename Move : Moves)
+	{
+		const FString Owner = ResolveFileOwner(Move.Source, Git, Root, Owners, false);
+		if (Owner.IsEmpty() || Owner != ResolveFileOwner(Move.Destination, Git, Root, Owners, false) || FPaths::IsSamePath(Move.Source, Move.Destination) ||
+			!FPaths::FileExists(Move.Destination) || (Move.bStageRedirector && !FPaths::FileExists(Move.Source)))
+		{
+			Command.ResultInfo.ErrorMessages.Add(FString::Printf(TEXT("Cannot stage asset move from '%s' to '%s'."), *Move.Source, *Move.Destination));
+			bSuccess = false;
+			continue;
+		}
+		Groups.FindOrAdd(Owner).Add(MoveTemp(Move));
+	}
+	for (const auto& Group : Groups)
+	{
+		TArray<FString> Selection;
+		for (const auto& Move : Group.Value)
+		{
+			Selection.Add(Move.Source);
+			Selection.Add(Move.Destination);
+		}
+		const TSet<FString> Ignored = GetIgnoredPaths(Git, Group.Key, Selection);
+		TArray<FString> Destinations, Redirectors;
+		const auto Flush = [&]()
+		{
+			if (Destinations.IsEmpty())
+				return;
+			TArray<FString> Paths = Destinations;
+			Paths.Append(Redirectors);
+			if (RunCommand(
+					TEXT("--literal-pathspecs add"), Git, Group.Key, { TEXT("--") }, Paths, Command.ResultInfo.InfoMessages, Command.ResultInfo.ErrorMessages))
+			{
+				CollectNewStates(Destinations, States, EFileState::Added, ETreeState::Staged);
+				CollectNewStates(Redirectors, States, EFileState::Modified, ETreeState::Staged);
+			}
+			else
+			{
+				bSuccess = false;
+			}
+			Destinations.Reset();
+			Redirectors.Reset();
+		};
+		for (const auto& Move : Group.Value)
+		{
+			if (Ignored.Contains(Move.Source) || Ignored.Contains(Move.Destination))
+				continue;
+			// Never let the generic path splitter separate a saved redirector from its destination.
+			if (Destinations.Num() + Redirectors.Num() + (Move.bStageRedirector ? 2 : 1) > AmethystGitSourceControlConstants::MaxFilesPerBatch)
+			{
+				Flush();
+			}
+			Destinations.Add(Move.Destination);
+			if (Move.bStageRedirector)
+				Redirectors.Add(Move.Source);
+		}
+		Flush();
+	}
+	return bSuccess;
 }
 
 // Launch the Git command line process and extract its results & errors

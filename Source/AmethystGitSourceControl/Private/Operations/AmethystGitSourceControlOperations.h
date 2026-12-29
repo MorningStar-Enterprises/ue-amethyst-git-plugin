@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -182,15 +182,23 @@ public:
 	TMap<FString, TAmethystGitSourceControlHistory> Histories;
 };
 
-/** A completed editor rename, including a verified redirector when one was saved. */
+/** A saved destination and its original path, both absolute. */
+struct FAmethystGitRename
+{
+	FString Source;
+	FString Destination;
+	bool bStageRedirector = false;
+};
+
+/** One AssetTools notification. Only immutable path data crosses the worker boundary. */
 class FAmethystGitStageRename final : public FCopy
 {
 public:
 	virtual FName GetName() const override { return TEXT("AmethystStageRename"); }
-	bool bStageRedirector = false;
+	TArray<FAmethystGitRename> Moves;
 };
 
-/** Copy or Move operation on a single file */
+/** Stage an ordinary copy or a group of completed editor moves. */
 class FAmethystGitCopyWorker : public IAmethystGitSourceControlWorker
 {
 public:

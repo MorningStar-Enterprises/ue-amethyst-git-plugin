@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -64,10 +64,12 @@ FAmethystGitSourceControlCommand::FAmethystGitSourceControlCommand(
 
 bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFilePaths)
 {
-	const bool bCopy = Operation->GetName() == "Copy" || Operation->GetName() == "AmethystStageRename";
+	const bool bCopy = Operation->GetName() == "Copy";
+	bool bDeferredBranch = false;
 	if (bCopy)
 	{
-		const FString& Destination = StaticCastSharedRef<FCopy>(Operation)->GetDestination();
+		const auto Copy = StaticCastSharedRef<FCopy>(Operation);
+		const FString& Destination = Copy->GetDestination();
 		if (AbsoluteFilePaths.Num() != 1 || Destination.IsEmpty())
 		{
 			ResultInfo.ErrorMessages.Add(TEXT("A copy requires one source and one destination."));
@@ -75,10 +77,13 @@ bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFil
 		}
 		// Validate both paths against the original project root before choosing a worktree.
 		AbsoluteFilePaths.Add(FPaths::ConvertRelativePathToFull(Destination));
+		// AssetTools asks to branch before saving. Validate boundaries now and check ignore rules together after saving.
+		bDeferredBranch = Copy->CopyMethod == FCopy::ECopyMethod::Branch && Copy->ResolveMethod == FCopy::EResolveMethod::AcceptSource &&
+			!FPaths::FileExists(AbsoluteFilePaths.Last());
 	}
 	FString Owner;
 	if (!AmethystGitSourceControlUtils::PrepareRepositoryFiles(
-			AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot, Operation->GetName() == "UpdateStatus", Owner, ResultInfo.ErrorMessages))
+			AbsoluteFilePaths, PathToGitBinary, PathToRepositoryRoot, Operation->GetName() == "UpdateStatus", Owner, ResultInfo.ErrorMessages, bDeferredBranch))
 	{
 		return false;
 	}
@@ -86,6 +91,10 @@ bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFil
 	{
 		ResultInfo.ErrorMessages.Add(TEXT("Cannot stage a copy with ignored or identical paths."));
 		return false;
+	}
+	if (bDeferredBranch)
+	{
+		AbsoluteFilePaths.Reset();
 	}
 	PathToRepositoryRoot = Owner;
 	PathToGitRoot = Owner;

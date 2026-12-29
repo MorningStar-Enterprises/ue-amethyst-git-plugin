@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T13:34:24-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1245,29 +1245,21 @@ FName FAmethystGitCopyWorker::GetName() const
 bool FAmethystGitCopyWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 {
 	using namespace AmethystGitSourceControlUtils;
+	if (InCommand.Operation->GetName() == "AmethystStageRename")
+	{
+		return StageRenames(InCommand, StaticCastSharedRef<FAmethystGitStageRename>(InCommand.Operation)->Moves, States);
+	}
 	if (InCommand.Files.Num() != 2)
 	{
 		return false;
 	}
-	const auto Copy = StaticCastSharedRef<FCopy>(InCommand.Operation);
-	const bool bRename = Copy->GetName() == "AmethystStageRename";
 	const FString& Destination = InCommand.Files[1];
 	if (!FPaths::FileExists(Destination))
 	{
-		// AssetTools requests a branch before saving. Only the post-rename event can confirm the write.
-		if (!bRename && Copy->CopyMethod == FCopy::ECopyMethod::Branch && Copy->ResolveMethod == FCopy::EResolveMethod::AcceptSource)
-		{
-			return true;
-		}
 		InCommand.ResultInfo.ErrorMessages.Add(FString::Printf(TEXT("Copy destination was not saved: %s"), *Destination));
 		return false;
 	}
-	TArray<FString> Paths{ Destination };
-	const bool bRedirector = bRename && StaticCastSharedRef<FAmethystGitStageRename>(Copy)->bStageRedirector;
-	if (bRedirector)
-	{
-		Paths.Add(InCommand.Files[0]);
-	}
+	const TArray<FString> Paths{ Destination };
 	if (!RunCommand(
 			TEXT("--literal-pathspecs add"),
 			InCommand.PathToGitBinary,
@@ -1280,10 +1272,6 @@ bool FAmethystGitCopyWorker::Execute(FAmethystGitSourceControlCommand& InCommand
 		return false;
 	}
 	CollectNewStates({ Destination }, States, EFileState::Added, ETreeState::Staged);
-	if (bRedirector)
-	{
-		CollectNewStates({ InCommand.Files[0] }, States, EFileState::Modified, ETreeState::Staged);
-	}
 	return true;
 }
 

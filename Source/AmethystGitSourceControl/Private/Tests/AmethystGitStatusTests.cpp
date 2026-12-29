@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T13:34:24-03:00
+//  Modification Date : 2026-12-29T18:09:35-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -26,6 +26,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
 #include "Repository/AmethystGitRepository.h"
+#include "Operations/AmethystGitSourceControlCommand.h"
+#include "Operations/AmethystGitSourceControlOperations.h"
 #include "Repository/AmethystGitStatus.h"
 #include "AmethystGitSourceControlUtils.h"
 #include "AmethystGitSourceControlModule.h"
@@ -36,6 +38,68 @@
 
 namespace AmethystGitSourceControlUtils
 {
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystGitBatchMovesTest, "Amethyst.Git.Copy.BatchedMoves", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystGitBatchMovesTest::RunTest(const FString& Parameters)
+{
+	const FString Git = FindGitBinaryPath();
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("Git Move Tests") / FGuid::NewGuid().ToString());
+	if (Git.IsEmpty() || !IFileManager::Get().MakeDirectory(*Root, true))
+	{
+		AddError(TEXT("A local Git executable and writable test directory are required."));
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Root, false, true);
+	};
+	TArray<FString> Rows, Errors;
+	if (!RunCommand(TEXT("init"), Git, Root, { TEXT("--quiet") }, {}, Rows, Errors) || !FPaths::DirectoryExists(Root / TEXT(".git")) ||
+		!FFileHelper::SaveStringToFile(TEXT("Ignored.uasset\n"), *(Root / TEXT(".gitignore"))))
+	{
+		AddError(TEXT("Could not initialize the isolated move repository."));
+		return false;
+	}
+	const auto Op = ISourceControlOperation::Create<FAmethystGitStageRename>();
+	const auto Worker = MakeShared<FAmethystGitCopyWorker, ESPMode::ThreadSafe>();
+	FAmethystGitSourceControlCommand Command(Op, Worker);
+	Command.PathToRepositoryRoot = Root;
+	Command.PathToGitBinary = Git;
+	// Leave one slot in the first batch. The final move needs two paths.
+	const int32 Limit = AmethystGitSourceControlConstants::MaxFilesPerBatch;
+	for (int32 Index = 0; Index < Limit; ++Index)
+	{
+		const FString Source = Root / FString::Printf(TEXT("Old%d.uasset"), Index);
+		const FString Destination = Root / FString::Printf(TEXT("New%d.uasset"), Index);
+		if (!FFileHelper::SaveStringToFile(TEXT("asset"), *Destination) || !FFileHelper::SaveStringToFile(TEXT("source"), *Source))
+			return false;
+		Op->Moves.Add(FAmethystGitRename{ Source, Destination, Index == Limit - 1 });
+	}
+	const auto Pair = Op->Moves.Last();
+	const FString Ignored = Root / TEXT("Ignored.uasset");
+	if (!FFileHelper::SaveStringToFile(TEXT("ignored"), *Ignored))
+		return false;
+	Op->Moves.Add(FAmethystGitRename{ Op->Moves[0].Source, Ignored, true });
+	TestTrue(TEXT("Stage eligible moves"), Worker->Execute(Command));
+	TestEqual(TEXT("Only verified redirectors are staged"), Worker->States.Num(), Limit + 1);
+	TestFalse(TEXT("Do not stage an ignored destination"), Worker->States.Contains(Ignored));
+	TestFalse(TEXT("Preserve unrelated source edits"), Worker->States.Contains(Op->Moves[0].Source));
+	TestTrue(
+		TEXT("Saved redirector is modified"),
+		Worker->States.Contains(Pair.Source) && Worker->States.FindChecked(Pair.Source).FileState == EFileState::Modified);
+	TestTrue(
+		TEXT("Saved destination is added"),
+		Worker->States.Contains(Pair.Destination) && Worker->States.FindChecked(Pair.Destination).FileState == EFileState::Added);
+	Rows.Reset();
+	TestTrue(TEXT("Read staged paths"), RunCommand(TEXT("ls-files"), Git, Root, {}, {}, Rows, Errors));
+	TestEqual(TEXT("Index matches the published paths"), Rows.Num(), Limit + 1);
+	Op->Moves = { { Root / TEXT("../Other/External.uasset"), Op->Moves[0].Source, false } };
+	TestFalse(TEXT("Reject a source outside this repository"), Worker->Execute(Command));
+	TestFalse(TEXT("Report invalid moves"), Command.ResultInfo.ErrorMessages.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystGitIgnoredStatusTest, "Amethyst.Git.Status.IgnoredAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T13:34:24-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -45,6 +45,7 @@ inline constexpr int32 MaxFilesPerBatch = 50;
 class FAmethystGitSourceControlState;
 
 class FAmethystGitSourceControlCommand;
+struct FAmethystGitRename;
 
 /**
  * Helper struct for maintaining temporary files for passing to commands
@@ -96,9 +97,20 @@ TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TA
  * @param[in] bStatusOnly Allow background status requests to omit unrelated paths.
  * @param[out] OutRoot Project root or a verified submodule root.
  * @param[out] Errors Diagnostics for rejected requests.
+ * @param[in] bDeferredBranch Validate a pre-save branch without dispatching a Git write or ignore query.
  * @return False if the selection crosses repository boundaries or preparation was canceled.
  */
-bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors);
+bool PrepareRepositoryFiles(
+	TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors, bool bDeferredBranch = false);
+
+/**
+ * @brief Stage saved asset moves in bounded groups, keeping each redirector with its destination.
+ * @param[in,out] Command Supplies the Git executable and project root and receives diagnostics.
+ * @param[in] Moves Saved paths captured by the editor.
+ * @param[out] States Staged paths from successful batches only.
+ * @return False if any move was invalid or a Git write failed.
+ */
+bool StageRenames(FAmethystGitSourceControlCommand& Command, const TArray<FAmethystGitRename>& Moves, TMap<const FString, FGitState>& States);
 
 /**
  * Find the path to the Git binary, looking into a few places (standalone Git install, and other common tools embedding Git)

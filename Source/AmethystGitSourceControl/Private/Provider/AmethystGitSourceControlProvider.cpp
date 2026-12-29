@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T12:46:53-03:00
+//  Modification Date : 2026-12-29T18:08:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -151,6 +151,7 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 					return;
 				}
 				const TSet<FString> Eligible = MoveTemp(RenameSources);
+				const auto Op = ISourceControlOperation::Create<FAmethystGitStageRename>();
 				for (const FAssetRenameData& Rename : Renames)
 				{
 					UObject* Asset = Rename.Asset.Get();
@@ -171,15 +172,15 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 					{
 						continue;
 					}
-					const auto Op = ISourceControlOperation::Create<FAmethystGitStageRename>();
-					Op->SetDestination(Destination);
-					// A rename can leave a redirector or remove the source entirely. Never stage unrelated source edits.
-					if (FPaths::FileExists(Source))
-					{
-						const auto* Redirector = FindObject<UObjectRedirector>(nullptr, *Rename.OldObjectPath.ToString());
-						Op->bStageRedirector = Redirector && Redirector->DestinationObject == Asset && !Redirector->GetOutermost()->IsDirty();
-					}
-					static_cast<ISourceControlProvider&>(*this).Execute(Op, Source);
+					// Only stage an old path when the saved redirector points to this particular destination.
+					const auto* Redirector = FPaths::FileExists(Source) ? FindObject<UObjectRedirector>(nullptr, *Rename.OldObjectPath.ToString()) : nullptr;
+					const bool bStageRedirector = Redirector && Redirector->DestinationObject == Asset && !Redirector->GetOutermost()->IsDirty();
+					Op->Moves.Add(
+						FAmethystGitRename{ FPaths::ConvertRelativePathToFull(Source), FPaths::ConvertRelativePathToFull(Destination), bStageRedirector });
+				}
+				if (!Op->Moves.IsEmpty())
+				{
+					static_cast<ISourceControlProvider&>(*this).Execute(Op);
 				}
 			});
 	}
