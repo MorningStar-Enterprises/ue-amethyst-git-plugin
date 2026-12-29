@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T12:47:33-03:00
+//  Modification Date : 2026-12-29T13:34:24-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -36,6 +36,55 @@
 
 namespace AmethystGitSourceControlUtils
 {
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystGitIgnoredStatusTest, "Amethyst.Git.Status.IgnoredAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystGitIgnoredStatusTest::RunTest(const FString& Parameters)
+{
+	const FString Git = FindGitBinaryPath();
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("Git Ignore Tests") / FGuid::NewGuid().ToString());
+	const FString Folder = Root / TEXT("Content/Developers/Fixture");
+	if (Git.IsEmpty() || !IFileManager::Get().MakeDirectory(*Folder, true))
+	{
+		AddError(TEXT("A local Git executable and writable test directory are required."));
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Root, false, true);
+	};
+	const FString File = Folder / TEXT("Local Asset.uasset");
+	const FString Tracked = Folder / TEXT("Tracked.uasset");
+	const FString Allowed = Folder / TEXT("Allowed.umap");
+	const FString Rules = Root / TEXT(".gitignore");
+	TArray<FString> Rows, Errors;
+	if (!RunCommand(TEXT("init"), Git, Root, { TEXT("--quiet") }, {}, Rows, Errors) || !FPaths::DirectoryExists(Root / TEXT(".git")) ||
+		!FFileHelper::SaveStringToFile(TEXT("tracked"), *Tracked) || !RunCommand(TEXT("add"), Git, Root, { TEXT("--") }, { Tracked }, Rows, Errors) ||
+		!FFileHelper::SaveStringToFile(TEXT("local"), *File) ||
+		!FFileHelper::SaveStringToFile(TEXT("Content/Developers/**\n!Content/Developers/Fixture/\n!Content/Developers/Fixture/Allowed.umap\n"), *Rules))
+	{
+		AddError(TEXT("Could not initialize the isolated ignore repository."));
+		return false;
+	}
+	TArray<FString> Selection{ File, Tracked, Allowed };
+	FString Owner;
+	TestTrue(TEXT("Prepare mixed selection"), PrepareRepositoryFiles(Selection, Git, Root, false, Owner, Errors));
+	TestTrue(TEXT("Keep tracked assets and negated exceptions"), Selection == TArray<FString>{ Tracked, Allowed });
+	TMap<FString, FAmethystGitSourceControlState> States;
+	if (!TestTrue(TEXT("Refresh ignored selection"), RunUpdateStatus(Git, Root, true, { File }, Errors, States, false)) ||
+		!TestTrue(TEXT("Return explicit state"), States.Contains(File)))
+	{
+		return false;
+	}
+	const auto& State = States.FindChecked(File);
+	TestTrue(TEXT("Ignored assets are known"), State.IsIgnored() && !State.IsUnknown() && !State.IsSourceControlled());
+	TestFalse(TEXT("No revision control actions"), State.CanAdd() || State.CanCheckout() || State.CanDelete() || State.CanCheckIn() || State.CanRevert());
+	TestTrue(TEXT("Remove ignore rule"), IFileManager::Get().Delete(*Rules));
+	Selection = { File };
+	TestTrue(TEXT("Re-enable asset after removing rule"), PrepareRepositoryFiles(Selection, Git, Root, false, Owner, Errors) && Selection.Contains(File));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystGitRenameSourcesTest, "Amethyst.Git.Status.RenameSources", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

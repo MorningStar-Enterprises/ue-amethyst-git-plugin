@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T12:46:53-03:00
+//  Modification Date : 2026-12-29T13:34:24-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -256,6 +256,30 @@ TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TA
 	return Eligible;
 }
 
+/**
+ * @brief Resolve ignore rules against the index so tracked exceptions remain eligible.
+ * @param[in] Git Configured Git executable.
+ * @param[in] Root Verified worktree root.
+ * @param[in] Files Absolute paths selected in the editor.
+ * @return Ignored paths reported by Git, including unsaved files matched by a rule.
+ */
+static TSet<FString> GetIgnoredPaths(const FString& Git, const FString& Root, const TArray<FString>& Files)
+{
+	TSet<FString> Ignored;
+	if (!Files.IsEmpty() && !Git.IsEmpty())
+	{
+		TArray<FString> Rows, Diagnostics;
+		// Exit code 1 simply means that a batch had no matches.
+		RunCommand(TEXT("-c core.quotePath=false check-ignore"), Git, Root, { TEXT("--") }, Files, Rows, Diagnostics);
+		for (FString& Row : Rows)
+		{
+			Row.RemoveFromEnd(TEXT("\r"));
+			Ignored.Add(MoveTemp(Row));
+		}
+	}
+	return Ignored;
+}
+
 bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors)
 {
 	OutRoot = Root;
@@ -293,16 +317,14 @@ bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FS
 		Accepted.Add(MoveTemp(File));
 	}
 	Files = MoveTemp(Accepted);
-	if (!Files.IsEmpty() && !Git.IsEmpty())
+	if (!bStatusOnly)
 	{
-		TArray<FString> Ignored, Diagnostics;
-		// Git returns 1 when nothing is ignored.
-		RunCommand(TEXT("-c core.quotePath=false check-ignore"), Git, OutRoot, { TEXT("--") }, Files, Ignored, Diagnostics);
-		for (FString& File : Ignored)
-		{
-			File.RemoveFromEnd(TEXT("\r"));
-			Files.Remove(File);
-		}
+		const TSet<FString> Ignored = GetIgnoredPaths(Git, OutRoot, Files);
+		Files.RemoveAll(
+			[&Ignored](const FString& File)
+			{
+				return Ignored.Contains(File);
+			});
 	}
 	return true;
 }
@@ -2347,16 +2369,44 @@ bool RunUpdateStatus(
 		return true;
 	}
 
-	// Remove files that aren't in the repository
-	const TArray<FString>& RepoFiles = StatusFiles.FilterByPredicate(
-		[StatusRepositoryRoot](const FString& File)
+	// Git status omits ignored files. Publish them explicitly without consulting LFS or the remote.
+	const TSet<FString> Ignored = GetIgnoredPaths(InPathToGitBinary, StatusRepositoryRoot, StatusFiles);
+	TArray<FString> RepoFiles;
+	for (const FString& File : StatusFiles)
+	{
+		if (!File.StartsWith(StatusRepositoryRoot))
 		{
-			return File.StartsWith(StatusRepositoryRoot);
-		});
-
-	if (!RepoFiles.Num())
+			continue;
+		}
+		if (Ignored.Contains(File) && !FPaths::DirectoryExists(File))
+		{
+			FAmethystGitSourceControlState& State = OutStates.Add(File, FAmethystGitSourceControlState(File));
+			State.State.TreeState = ETreeState::Ignored;
+			State.State.LockState = ELockState::Unlockable;
+		}
+		else
+		{
+			// An ignored directory may still contain tracked assets.
+			RepoFiles.Add(File);
+		}
+	}
+	if (FAmethystGitSourceControlCommand::IsQueryCanceled())
 	{
 		return false;
+	}
+	if (RepoFiles.IsEmpty())
+	{
+		if (Ignored.IsEmpty())
+		{
+			return false;
+		}
+#if ENGINE_MAJOR_VERSION == 5
+		if (auto* Module = FAmethystGitSourceControlModule::GetThreadSafe(); bRefreshChangelists && Module)
+		{
+			PublishStatusRows(Module->GetProvider(), StatusRepositoryRoot, {}, Ignored);
+		}
+#endif
+		return true;
 	}
 
 	TArray<FString> Results;
@@ -2387,7 +2437,7 @@ bool RunUpdateStatus(
 					return !FPaths::IsUnderDirectory(Path, Content) || FPaths::DirectoryExists(Path);
 				}))
 		{
-			PublishStatusRows(Module->GetProvider(), StatusRepositoryRoot, MoveTemp(Results), TSet<FString>(RepoFiles));
+			PublishStatusRows(Module->GetProvider(), StatusRepositoryRoot, MoveTemp(Results), TSet<FString>(StatusFiles));
 		}
 		else
 		{
@@ -2778,7 +2828,7 @@ bool UpdateCachedStates(const TMap<const FString, FGitState>& InResults)
 		if (NewState.FileState != EFileState::Unset)
 		{
 			// Invalid transition
-			if (NewState.FileState == EFileState::Added && !State->IsConflicted() && !State->IsUnknown() && !State->CanAdd())
+			if (NewState.FileState == EFileState::Added && !State->IsConflicted() && !State->IsUnknown() && !State->IsIgnored() && !State->CanAdd())
 			{
 				continue;
 			}
@@ -2812,8 +2862,15 @@ bool UpdateCachedStates(const TMap<const FString, FGitState>& InResults)
 		}
 		State->TimeStamp = Now;
 
-		// We've just updated the state, no need for UpdateStatus to be ran for this file again.
-		Provider.AddFileToIgnoreForceCache(State->LocalFilename);
+		// Ignore rules can change independently of the file between consecutive forced refreshes.
+		if (State->IsIgnored() || State->CanAdd())
+		{
+			Provider.RemoveFileFromIgnoreForceCache(State->LocalFilename);
+		}
+		else
+		{
+			Provider.AddFileToIgnoreForceCache(State->LocalFilename);
+		}
 	}
 
 	return true;

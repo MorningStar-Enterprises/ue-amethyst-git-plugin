@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T12:38:27-03:00
+//  Modification Date : 2026-12-29T13:34:24-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1168,6 +1168,10 @@ bool FAmethystGitUpdateStatusWorker::Execute(FAmethystGitSourceControlCommand& I
 					if (InCommand.IsCanceled())
 					{
 						return false;
+					}
+					if (State.Value.IsIgnored())
+					{
+						continue;
 					}
 					const FString& File = State.Key;
 					TAmethystGitSourceControlHistory History;

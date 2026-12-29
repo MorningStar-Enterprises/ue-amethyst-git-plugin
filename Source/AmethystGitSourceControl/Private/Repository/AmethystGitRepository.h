@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T12:46:53-03:00
+//  Modification Date : 2026-12-29T13:34:24-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -90,7 +90,7 @@ TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TA
 
 /**
  * Resolve one repository for a complete selection before dispatching any work.
- * @param[in,out] Files Absolute selection, filtered for ignored files on success.
+ * @param[in,out] Files Absolute selection. Writes omit ignored paths. Status retains them for cache updates.
  * @param[in] Git Configured Git executable.
  * @param[in] Root Project worktree root, including monorepo ancestors.
  * @param[in] bStatusOnly Allow background status requests to omit unrelated paths.

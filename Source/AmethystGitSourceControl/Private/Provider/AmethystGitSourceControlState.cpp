@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-29T13:34:24-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -271,7 +271,7 @@ FText FAmethystGitSourceControlState::GetDisplayName() const
 		case EGitState::CheckedOut:
 			return LOCTEXT("CheckedOut", "Checked out");
 		case EGitState::Ignored:
-			return LOCTEXT("Ignore", "Ignore");
+			return LOCTEXT("Ignored", "Ignored");
 		case EGitState::Lockable:
 			return LOCTEXT("ReadOnly", "Read only");
 		case EGitState::None:
@@ -359,7 +359,7 @@ bool FAmethystGitSourceControlState::CanCheckIn() const
 
 bool FAmethystGitSourceControlState::CanCheckout() const
 {
-	if (State.LockState == ELockState::Unlockable)
+	if (IsIgnored() || State.LockState == ELockState::Unlockable)
 	{
 		// Everything is already available for check in (checked out).
 		return false;
@@ -497,6 +497,10 @@ bool FAmethystGitSourceControlState::CanRevert() const
 
 EGitState::Type FAmethystGitSourceControlState::GetGitState() const
 {
+	if (IsIgnored())
+	{
+		return EGitState::Ignored;
+	}
 	// No matter what, we must pull from remote, even if we have locked or if we have modified.
 	switch (State.RemoteState)
 	{
