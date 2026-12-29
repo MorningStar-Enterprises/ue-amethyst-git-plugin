@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T03:16:45-03:00
+//  Modification Date : 2026-12-29T12:33:43-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -51,6 +51,35 @@ bool FAmethystGitTargetedStatusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Clean file removed"), Working->Files.IsEmpty());
 	TestTrue(TEXT("Old membership cleared"), Provider.GetStateInternal(File)->Changelist.GetName().IsEmpty());
 	TestEqual(TEXT("Unrelated entry remains staged"), Staged->Files.Num(), 1);
+	Provider.Close();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystRedirectorStatusTest, "Amethyst.Git.Status.RedirectorDeletion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystRedirectorStatusTest::RunTest(const FString& Parameters)
+{
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+	const FString Old = Root / TEXT("Game/Content/Original.uasset");
+	const FString New = Root / TEXT("Game/Content/Renamed.uasset");
+	const FString DeletedRow = TEXT("D  Game/Content/Original.uasset");
+	const FString AddedRow = TEXT("A  Game/Content/Renamed.uasset");
+	TMap<FString, FString> Rows;
+	Rows.Add(Old, DeletedRow);
+	Rows.Add(New, AddedRow);
+	// Only the destination remains in ls-files after redirector cleanup.
+	TMap<FString, FAmethystGitSourceControlState> States;
+	ParseStatusResults(FString(), Root, false, { New }, Rows, States);
+	TestTrue(TEXT("The missing source is eligible for submission"), States.Contains(Old) && States[Old].IsDeleted() && States[Old].CanCheckIn());
+	TestTrue(TEXT("The destination is eligible for submission"), States.Contains(New) && States[New].IsAdded() && States[New].CanCheckIn());
+	FAmethystGitSourceControlProvider Provider;
+	const auto Staged = Provider.GetStateInternal(FAmethystGitSourceControlChangelist::StagedChangelist);
+	PublishStatusRows(Provider, Root, { DeletedRow, AddedRow });
+	TestEqual(TEXT("Both paths are staged"), Staged->Files.Num(), 2);
+	PublishStatusRows(Provider, Root, {});
+	TestTrue(TEXT("Refresh clears the deleted path"), Provider.GetStateInternal(Old)->Changelist.GetName().IsEmpty());
+	TestTrue(TEXT("Refresh clears the new path"), Provider.GetStateInternal(New)->Changelist.GetName().IsEmpty());
 	Provider.Close();
 	return true;
 }

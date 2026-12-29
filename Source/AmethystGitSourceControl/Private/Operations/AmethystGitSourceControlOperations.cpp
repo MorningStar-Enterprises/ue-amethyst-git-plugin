@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-29T12:38:27-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -620,27 +620,26 @@ bool FAmethystGitDeleteWorker::Execute(FAmethystGitSourceControlCommand& InComma
 		InCommand.ResultInfo.InfoMessages,
 		InCommand.ResultInfo.ErrorMessages);
 
-	if (InCommand.bCommandSuccessful)
+	// Revert may have removed the old path from the staged list immediately before
+	// redirector cleanup. Refresh the selected paths while the worker owns them.
+	TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
+	TArray<FString> Diagnostics;
+	if (AmethystGitSourceControlUtils::RunUpdateStatus(
+			InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.bUsingGitLfsLocking, InCommand.Files, Diagnostics, UpdatedStates, true, true))
 	{
-		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Deleted, ETreeState::Staged);
+		AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
 	}
-	else
+	else if (InCommand.bCommandSuccessful)
 	{
-		TMap<FString, FAmethystGitSourceControlState> UpdatedStates;
-		bool bSuccess = AmethystGitSourceControlUtils::RunUpdateStatus(
-			InCommand.PathToGitBinary,
-			InCommand.PathToRepositoryRoot,
-			InCommand.bUsingGitLfsLocking,
-			InCommand.Files,
-			InCommand.ResultInfo.ErrorMessages,
-			UpdatedStates);
-		if (bSuccess)
-		{
-			AmethystGitSourceControlUtils::CollectNewStates(UpdatedStates, States);
-		}
+		// A failed refresh must not turn a completed removal into a retry.
+		AmethystGitSourceControlUtils::CollectNewStates(InCommand.Files, States, EFileState::Deleted, ETreeState::Staged);
+		UE_LOG(LogSourceControl, Warning, TEXT("Could not refresh deleted Git paths: %s"), *FString::Join(Diagnostics, TEXT("\n")));
+	}
+	if (!InCommand.bCommandSuccessful)
+	{
+		InCommand.ResultInfo.ErrorMessages.Append(MoveTemp(Diagnostics));
 		AmethystGitSourceControlUtils::RemoveRedundantErrors(InCommand, TEXT("' is outside repository"));
 	}
-
 	return InCommand.bCommandSuccessful;
 }
 

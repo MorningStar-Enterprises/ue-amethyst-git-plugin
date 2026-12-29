@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-29T12:37:15-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -58,8 +58,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAmethystGitQueryPolicyTest::RunTest(const FString& Parameters)
 {
-	for (const TCHAR* Query :
-		 { TEXT("ls-remote"), TEXT("locks"), TEXT("-c core.quotePath=false diff"), TEXT("-c core.quotePath=false --no-optional-locks status") })
+	for (const TCHAR* Query : { TEXT("ls-remote"),
+								TEXT("locks"),
+								TEXT("-c core.quotePath=false diff"),
+								TEXT("-c core.quotePath=false --no-optional-locks status"),
+								TEXT("-c core.quotePath=false --literal-pathspecs --no-optional-locks status") })
 	{
 		TestTrue(Query, CanTimeOut(Query));
 	}

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-29T12:37:15-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1143,55 +1143,46 @@ bool RunCommit(
 	TArray<FString>& OutResults,
 	TArray<FString>& OutErrorMessages)
 {
-	bool bResult = true;
-
-	TArray<FString> AddParameters{ TEXT("-A") };
-
-	if (InFiles.Num() > AmethystGitSourceControlConstants::MaxFilesPerBatch)
+	if (InFiles.IsEmpty())
 	{
-		// Batch files up so we dont exceed command-line limits
-		int32 FileCount = 0;
-		{
-			TArray<FString> FilesInBatch;
-			for (int32 FileIndex = 0; FileIndex < AmethystGitSourceControlConstants::MaxFilesPerBatch; FileIndex++, FileCount++)
-			{
-				FilesInBatch.Add(InFiles[FileCount]);
-			}
-			bResult &= RunCommandInternal(TEXT("add"), InPathToGitBinary, InRepositoryRoot, AddParameters, FilesInBatch, OutResults, OutErrorMessages);
-			// First batch is a simple "git commit" command with only the first files
-			bResult &= RunCommandInternal(TEXT("commit"), InPathToGitBinary, InRepositoryRoot, InParameters, FilesInBatch, OutResults, OutErrorMessages);
-		}
-
-		TArray<FString> Parameters;
-		for (const auto& Parameter : InParameters)
-		{
-			Parameters.Add(Parameter);
-		}
-		Parameters.Add(TEXT("--amend"));
-
-		while (FileCount < InFiles.Num())
-		{
-			TArray<FString> FilesInBatch;
-			for (int32 FileIndex = 0; FileCount < InFiles.Num() && FileIndex < AmethystGitSourceControlConstants::MaxFilesPerBatch; FileIndex++, FileCount++)
-			{
-				FilesInBatch.Add(InFiles[FileCount]);
-			}
-			// Next batches "amend" the commit with some more files
-			TArray<FString> BatchResults;
-			TArray<FString> BatchErrors;
-			bResult &= RunCommandInternal(TEXT("add"), InPathToGitBinary, InRepositoryRoot, AddParameters, FilesInBatch, OutResults, OutErrorMessages);
-			bResult &= RunCommandInternal(TEXT("commit"), InPathToGitBinary, InRepositoryRoot, Parameters, FilesInBatch, BatchResults, BatchErrors);
-			OutResults += BatchResults;
-			OutErrorMessages += BatchErrors;
-		}
+		OutErrorMessages.Add(TEXT("Cannot commit an empty file selection."));
+		return false;
 	}
-	else
+	// A staged deletion is absent from both the index and disk. Git rejects it in
+	// an add pathspec, but still needs the old HEAD path for a selective commit.
+	const TArray<FString> Existing = InFiles.FilterByPredicate(
+		[&InRepositoryRoot](const FString& Path)
+		{
+			const FString FullPath = FPaths::ConvertRelativePathToFull(InRepositoryRoot, Path);
+			return FPaths::FileExists(FullPath) || FPaths::DirectoryExists(FullPath);
+		});
+	if (!Existing.IsEmpty() &&
+		!RunCommand(TEXT("--literal-pathspecs add"), InPathToGitBinary, InRepositoryRoot, { TEXT("-A"), TEXT("--") }, Existing, OutResults, OutErrorMessages))
 	{
-		bResult &= RunCommandInternal(TEXT("add"), InPathToGitBinary, InRepositoryRoot, AddParameters, InFiles, OutResults, OutErrorMessages);
-		bResult = RunCommandInternal(TEXT("commit"), InPathToGitBinary, InRepositoryRoot, InParameters, InFiles, OutResults, OutErrorMessages);
+		return false;
 	}
 
-	return bResult;
+	for (int32 Start = 0; Start < InFiles.Num(); Start += AmethystGitSourceControlConstants::MaxFilesPerBatch)
+	{
+		TArray<FString> Parameters = InParameters;
+		if (Start > 0)
+		{
+			Parameters.Add(TEXT("--amend"));
+		}
+		Parameters.Add(TEXT("--"));
+		TArray<FString> Batch;
+		Batch.Append(InFiles.GetData() + Start, FMath::Min<int32>(InFiles.Num() - Start, AmethystGitSourceControlConstants::MaxFilesPerBatch));
+		TArray<FString> Messages, Errors;
+		const bool bCommitted =
+			RunCommandInternal(TEXT("--literal-pathspecs commit"), InPathToGitBinary, InRepositoryRoot, Parameters, Batch, Messages, Errors);
+		OutResults.Append(MoveTemp(Messages));
+		OutErrorMessages.Append(MoveTemp(Errors));
+		if (!bCommitted)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 /**
@@ -2180,6 +2171,27 @@ FString GetFullPathFromGitStatus(const FString& Result, const FString& InReposit
 	return File;
 }
 
+/**
+ * @param[in] Binary Configured Git executable.
+ * @param[in] Root Worktree that owns the selection.
+ * @param[in] Paths Explicit files or directories to refresh.
+ * @param[out] Rows One porcelain record per path, including deleted redirectors.
+ * @param[out] Errors Diagnostics from Git.
+ * @return True when all status batches completed successfully.
+ */
+static bool QueryStatusPaths(const FString& Binary, const FString& Root, const TArray<FString>& Paths, TArray<FString>& Rows, TArray<FString>& Errors)
+{
+	// Unreal submits paths individually. Keep both sides of a rename even after a cold cache refresh.
+	return RunCommand(
+		TEXT("-c core.quotePath=false --literal-pathspecs --no-optional-locks status"),
+		Binary,
+		Root,
+		{ TEXT("--porcelain=v1"), TEXT("--no-renames"), TEXT("-uall"), TEXT("--") },
+		Paths,
+		Rows,
+		Errors);
+}
+
 #if ENGINE_MAJOR_VERSION == 5
 /** An empty selection replaces the full list. Otherwise only reconcile the queried paths. */
 void PublishStatusRows(FAmethystGitSourceControlProvider& Provider, const FString& Root, TArray<FString> Results, TSet<FString> Paths)
@@ -2194,8 +2206,14 @@ void PublishStatusRows(FAmethystGitSourceControlProvider& Provider, const FStrin
 				Provider.GetStateInternal(FAmethystGitSourceControlChangelist::WorkingChangelist);
 			if (Paths.IsEmpty())
 			{
-				StagedChangelist->Files.Reset();
-				WorkingChangelist->Files.Reset();
+				for (const auto& List : { StagedChangelist, WorkingChangelist })
+				{
+					for (const FSourceControlStateRef& State : List->Files)
+					{
+						StaticCastSharedRef<FAmethystGitSourceControlState>(State)->Changelist.Reset();
+					}
+					List->Files.Reset();
+				}
 			}
 			else
 			{
@@ -2250,19 +2268,12 @@ bool UpdateChangelistStateByCommand()
 		return false;
 	}
 	const FString Root = Provider.GetPathToRepositoryRoot();
-	TArray<FString> Files;
-	Files.Add(TEXT("Content/"));
-	TArray<FString> Parameters;
-	Parameters.Add(TEXT("--porcelain"));
-	TArray<FString> Results;
-	TArray<FString> ErrorMsg;
-	const bool bResult =
-		RunCommand(TEXT("-c core.quotePath=false --no-optional-locks status"), Provider.GetGitBinaryPath(), Root, Parameters, Files, Results, ErrorMsg);
-	if (!bResult)
+	const FString Content = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+	TArray<FString> Results, Errors;
+	if (!FPaths::IsUnderDirectory(Content, Root) || !QueryStatusPaths(Provider.GetGitBinaryPath(), Root, { Content }, Results, Errors))
 	{
 		return false;
 	}
-
 	PublishStatusRows(Provider, Root, MoveTemp(Results));
 	return true;
 }
@@ -2306,13 +2317,8 @@ bool RunUpdateStatus(
 		return false;
 	}
 
-	TArray<FString> Parameters;
-	Parameters.Add(TEXT("--porcelain"));
-	Parameters.Add(TEXT("-uall")); // make sure we use -uall to list all files instead of directories
 	TArray<FString> Results;
-	// avoid locking the index when not needed (useful for status updates)
-	const bool bResult = RunCommand(
-		TEXT("-c core.quotePath=false --no-optional-locks status"), InPathToGitBinary, StatusRepositoryRoot, Parameters, RepoFiles, Results, OutErrorMessages);
+	const bool bResult = QueryStatusPaths(InPathToGitBinary, StatusRepositoryRoot, RepoFiles, Results, OutErrorMessages);
 	TMap<FString, FString> ResultsMap;
 	for (const auto& Result : Results)
 	{
@@ -2329,19 +2335,14 @@ bool RunUpdateStatus(
 	if (bRefreshChangelists && bResult && !FAmethystGitSourceControlCommand::IsQueryCanceled())
 	{
 		// Explicit file queries already contain the porcelain rows needed for the two lists.
-		// Directories and renames can affect paths outside the selection and need a full scan.
+		// Directory queries need a complete snapshot to remove stale membership.
 		auto* Module = FAmethystGitSourceControlModule::GetThreadSafe();
-		const FString Content = StatusRepositoryRoot / TEXT("Content");
+		const FString Content = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
 		if (bPreparedFiles && Module && FPaths::IsSamePath(StatusRepositoryRoot, Module->GetProvider().GetPathToRepositoryRoot()) &&
 			!RepoFiles.ContainsByPredicate(
 				[&Content](const FString& Path)
 				{
 					return !FPaths::IsUnderDirectory(Path, Content) || FPaths::DirectoryExists(Path);
-				}) &&
-			!Results.ContainsByPredicate(
-				[](const FString& Row)
-				{
-					return Row.Contains(TEXT(" -> "));
 				}))
 		{
 			PublishStatusRows(Module->GetProvider(), StatusRepositoryRoot, MoveTemp(Results), TSet<FString>(RepoFiles));

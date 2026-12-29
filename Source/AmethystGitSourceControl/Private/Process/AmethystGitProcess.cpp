@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:24:44-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-29T12:37:15-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -54,6 +54,7 @@ bool CanTimeOut(const FString& Command)
 											TEXT("-c core.quotePath=false --literal-pathspecs ls-files"),
 											TEXT("-c core.quotePath=false ls-files"),
 											TEXT("-c core.quotePath=false --no-optional-locks status"),
+											TEXT("-c core.quotePath=false --literal-pathspecs --no-optional-locks status"),
 											TEXT("-c core.quotePath=false log"),
 											TEXT("-c core.quotePath=false diff") };
 	for (const TCHAR* Query : Queries)
