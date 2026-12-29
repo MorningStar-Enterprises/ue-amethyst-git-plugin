@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:42:10-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T21:41:29-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -96,6 +96,30 @@ bool FAmethystSaveBarrierTest::RunTest(const FString& Parameters)
 	Status.PendingStaging = Submit.PendingStaging;
 	TestTrue(TEXT("Status remains available to review the index"), Status.DoWork());
 	TestEqual(TEXT("Run status once"), Worker->Calls, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystCheckoutStatusTest, "Amethyst.Git.Async.CheckoutStatus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystCheckoutStatusTest::RunTest(const FString& Parameters)
+{
+	const auto Worker = MakeShared<FPreparationTestWorker, ESPMode::ThreadSafe>();
+	FAmethystGitSourceControlCommand Checkout(ISourceControlOperation::Create<FCheckOut>(), Worker);
+	Checkout.Files = { TEXT("Content/One.uasset"), TEXT("Content/Two.uasset") };
+	Checkout.CaptureCheckoutPaths();
+	Checkout.Files.Reset();
+	FAmethystGitSourceControlCommand Status(ISourceControlOperation::Create<FUpdateStatus>(), Worker);
+	TestFalse(TEXT("No explicit file selection"), Checkout.OverlapsStatus(Status));
+	Status.Files.Add(TEXT("Content/Other.uasset"));
+	TestFalse(TEXT("Unrelated file"), Checkout.OverlapsStatus(Status));
+	Status.Files.Add(TEXT("Content/Folder/../Two.uasset"));
+	TestTrue(TEXT("Original selection survives worker filtering"), Checkout.OverlapsStatus(Status));
+	Status.CaptureCheckoutPaths();
+	TestFalse(TEXT("Another status query is not a checkout"), Status.OverlapsStatus(Status));
+	FAmethystGitSourceControlCommand Submit(ISourceControlOperation::Create<FCheckIn>(), Worker);
+	Submit.Files = Status.Files;
+	TestFalse(TEXT("Only status requests wait"), Checkout.OverlapsStatus(Submit));
 	return true;
 }
 

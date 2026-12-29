@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T20:54:59-03:00
+//  Modification Date : 2026-12-28T21:41:29-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -1147,19 +1147,63 @@ ECommandResult::Type FAmethystGitSourceControlProvider::ExecuteSynchronousComman
 
 	// Display the progress dialog if a string was provided
 	{
+		// Keep operation references only. Tick can delete completed commands.
+		TArray<FSourceControlOperationRef> Checkouts;
+		if (IsInGameThread() && InCommand.Operation->GetName() == "UpdateStatus" && !InCommand.Files.IsEmpty())
+		{
+			for (const FAmethystGitSourceControlCommand* Pending : CommandQueue)
+			{
+				if (Pending->OverlapsStatus(InCommand))
+				{
+					Checkouts.Add(Pending->Operation);
+				}
+			}
+		}
+		const auto CancelRequested = MakeShared<bool>(false);
 		FSimpleDelegate OnCancel;
 		if (InCommand.CanCancel())
 		{
 			OnCancel = FSimpleDelegate::CreateLambda(
-				[this, Operation = InCommand.Operation]()
+				[this, Operation = InCommand.Operation, CancelRequested]()
 				{
+					*CancelRequested = true;
 					CancelOperation(Operation);
 				});
 		}
 		FScopedSourceControlProgress Progress(TaskText, OnCancel);
 
-		// Issue the command asynchronously...
-		IssueCommand(InCommand);
+		// Publish matching checkout results before the save-time query reads the lock cache.
+		// On timeout or lock failure, let normal status determine whether the file is editable.
+		if (!Checkouts.IsEmpty())
+		{
+			constexpr double CheckoutWaitSeconds = 10.0;
+			const double Deadline = FPlatformTime::Seconds() + CheckoutWaitSeconds;
+			while (!bClosing && !IsEngineExitRequested() && !*CancelRequested &&
+				   CommandQueue.ContainsByPredicate(
+					   [&Checkouts](const FAmethystGitSourceControlCommand* Pending)
+					   {
+						   return Checkouts.Contains(Pending->Operation);
+					   }))
+			{
+				if (FPlatformTime::Seconds() >= Deadline)
+				{
+					UE_LOG(LogSourceControl, Warning, TEXT("Checkout still pending. Refreshing the current file state."));
+					break;
+				}
+				Tick();
+				Progress.Tick();
+				FPlatformProcess::Sleep(0.01f);
+			}
+		}
+		if (!Checkouts.IsEmpty() && (bClosing || IsEngineExitRequested() || *CancelRequested))
+		{
+			InCommand.Cancel();
+			InCommand.ReturnResults();
+		}
+		else
+		{
+			IssueCommand(InCommand);
+		}
 
 		// ... then wait for its completion (thus making it synchronous)
 		while (CommandQueue.Contains(&InCommand))
@@ -1229,6 +1273,7 @@ ECommandResult::Type FAmethystGitSourceControlProvider::IssueCommand(FAmethystGi
 	{
 		// Queue this to our worker thread(s) for resolving.
 		// When asynchronous, any callback gets called from Tick().
+		InCommand.CaptureCheckoutPaths();
 		GThreadPool->AddQueuedWork(&InCommand);
 		CommandQueue.Add(&InCommand);
 		return ECommandResult::Succeeded;

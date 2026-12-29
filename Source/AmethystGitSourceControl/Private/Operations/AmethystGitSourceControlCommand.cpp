@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T21:41:29-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -93,6 +93,42 @@ bool FAmethystGitSourceControlCommand::DoWork()
 	bCommandSuccessful = bResult;
 	bExecuteProcessed.Store(true);
 	return bResult;
+}
+
+/**
+ * @param[in] Path Absolute filename supplied by the provider.
+ * @return Normalized key for comparing checkout and status selections.
+ */
+static FString CheckoutPathKey(FString Path)
+{
+	FPaths::NormalizeFilename(Path);
+	FPaths::CollapseRelativeDirectories(Path);
+#if PLATFORM_WINDOWS
+	Path.ToLowerInline();
+#endif
+	return Path;
+}
+
+void FAmethystGitSourceControlCommand::CaptureCheckoutPaths()
+{
+	if (Operation->GetName() == "CheckOut")
+	{
+		CheckoutPaths.Reserve(Files.Num());
+		for (const FString& File : Files)
+		{
+			CheckoutPaths.Add(CheckoutPathKey(File));
+		}
+	}
+}
+
+bool FAmethystGitSourceControlCommand::OverlapsStatus(const FAmethystGitSourceControlCommand& Query) const
+{
+	return !CheckoutPaths.IsEmpty() && Query.Operation->GetName() == "UpdateStatus" &&
+		Query.Files.ContainsByPredicate(
+			[this](const FString& File)
+			{
+				return CheckoutPaths.Contains(CheckoutPathKey(File));
+			});
 }
 
 bool FAmethystGitSourceControlCommand::ExecuteWorker()
