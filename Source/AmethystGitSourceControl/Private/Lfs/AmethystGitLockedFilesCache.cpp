@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:57:57-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T22:21:34-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -108,6 +108,22 @@ bool FAmethystGitLockedFilesCache::HasOwner(const FString& Root, const FString& 
 	const FRepository* Repo = Repositories.Find(Root);
 	const FString* Owner = Repo ? Repo->Locks.Find(File) : nullptr;
 	return Owner && *Owner == User;
+}
+
+void FAmethystGitLockedFilesCache::RestoreOwnedWriteAccess(const FString& Root, const FString& File, const FString& User)
+{
+	{
+		FWriteScopeLock Guard(Mutex);
+		const FRepository* Repo = Repositories.Find(Root);
+		const FString* Owner = Repo ? Repo->Locks.Find(File) : nullptr;
+		if (!Owner || User.IsEmpty() || *Owner != User)
+		{
+			return;
+		}
+		// Preserve ordering with concurrent unlocks without changing the lock or its freshness.
+		Pending.Add(FChange{ File, User, true });
+	}
+	DispatchChanges();
 }
 
 void FAmethystGitLockedFilesCache::RemoveLockedFile(const FString& Root, const FString& File)

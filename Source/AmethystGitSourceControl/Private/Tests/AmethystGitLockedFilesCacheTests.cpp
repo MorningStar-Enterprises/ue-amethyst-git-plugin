@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:57:57-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T22:21:34-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -32,6 +32,37 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystLockPermissionTest, "Amethyst.Git.LockCache.WriteAccess", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystLockPermissionTest::RunTest(const FString& Parameters)
+{
+	const FString Root = TEXT("/Project");
+	const FString File = Root / TEXT("Content/Map.umap");
+	const FString Owner = TEXT("Owner");
+	int32 Writes = 0;
+	FAmethystGitLockedFilesCache Cache(
+		[&Writes](const FString&, const FString&, bool bLocked)
+		{
+			Writes += bLocked ? 1 : 0;
+		});
+	FAmethystGitLockedFilesCache::FLocks Locks;
+	Locks.Add(File, Owner);
+	Cache.Publish(Root, Cache.BeginRefresh(Root), FDateTime(1), Locks);
+	Cache.RestoreOwnedWriteAccess(Root, File, Owner);
+	TestEqual(TEXT("Unchanged ownership permits repair"), Writes, 2);
+	Cache.RestoreOwnedWriteAccess(Root, File, TEXT("Other"));
+	Cache.RestoreOwnedWriteAccess(TEXT("/Other"), File, Owner);
+	TestEqual(TEXT("Owner and repository must match"), Writes, 2);
+	const uint64 Request = Cache.BeginRefresh(Root);
+	Cache.RestoreOwnedWriteAccess(Root, File, Owner);
+	Locks.Reset();
+	TestTrue(TEXT("Permission repair does not invalidate a pending refresh"), Cache.Publish(Root, Request, FDateTime(2), Locks));
+	Cache.RestoreOwnedWriteAccess(Root, File, Owner);
+	TestEqual(TEXT("Late verification cannot restore an unlocked file"), Writes, 3);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystLockOrderingTest, "Amethyst.Git.LockCache.Ordering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

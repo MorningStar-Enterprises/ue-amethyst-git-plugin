@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:57:57-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T22:21:34-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -58,6 +58,14 @@ public:
 	void AddLockedFile(const FString& Root, const FString& File, const FString& User);
 	/** Test ownership without copying the entire repository lock list. */
 	bool HasOwner(const FString& Root, const FString& File, const FString& User) const;
+	/**
+ * Reapply write permission only if the verified owner still matches the cache.
+ * @param[in] Root Repository that owns the file.
+ * @param[in] File Absolute path verified by Git LFS.
+ * @param[in] User Expected local owner.
+ */
+	void RestoreOwnedWriteAccess(const FString& Root, const FString& File, const FString& User);
+
 	void RemoveLockedFile(const FString& Root, const FString& File);
 
 private:

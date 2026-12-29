@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T20:54:59-03:00
+//  Modification Date : 2026-12-28T22:21:34-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -56,6 +56,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/DateTime.h"
 #include "Lfs/AmethystGitLockedFilesCache.h"
+#include "Lfs/AmethystGitVerifiedLocks.h"
 #include "Lfs/AmethystGitSubmittedLocks.h"
 #include "Repository/AmethystGitPullFiles.h"
 #include "Repository/AmethystGitConflictStages.h"
@@ -1656,6 +1657,7 @@ static void ParseFileStatusResult(
 	TMap<FString, FString> LockedFiles;
 	TMap<FString, FString> Results = InResults;
 	bool bCheckedLockedFiles = false;
+	TArray<FString> ReadOnlyOwnedFiles;
 
 	FString Result;
 
@@ -1741,6 +1743,10 @@ static void ParseFileStatusResult(
 					if (LfsUserName == FileState.State.LockUser)
 					{
 						FileState.State.LockState = ELockState::Locked;
+						if (!LfsUserName.IsEmpty() && FPaths::IsUnderDirectory(File, InRepositoryRoot) && IFileManager::Get().IsReadOnly(*File))
+						{
+							ReadOnlyOwnedFiles.Add(File);
+						}
 					}
 					else
 					{
@@ -1766,6 +1772,31 @@ static void ParseFileStatusResult(
 #endif
 		}
 		OutStates.Add(File, MoveTemp(FileState));
+	}
+
+	// A different workstation can acquire a lock before this copy becomes read-only.
+	// Verify the entire affected selection once. A cached display name alone cannot authorize a repair.
+	if (!ReadOnlyOwnedFiles.IsEmpty() && !FAmethystGitSourceControlCommand::IsQueryCanceled())
+	{
+		TArray<FString> Rows;
+		TArray<FString> Errors;
+		TMap<FString, FString> Owned;
+		if (RunLFSCommand(TEXT("locks"), InRepositoryRoot, InPathToGitBinary, { TEXT("--verify") }, {}, Rows, Errors) &&
+			ParseVerifiedLocks(InRepositoryRoot, ReadOnlyOwnedFiles, Rows, Owned))
+		{
+			for (const auto& Pair : Owned)
+			{
+				if (FAmethystGitSourceControlCommand::IsQueryCanceled())
+				{
+					return;
+				}
+				FAmethystGitLockedFilesCache::Get().RestoreOwnedWriteAccess(InRepositoryRoot, Pair.Key, LfsUserName);
+			}
+		}
+		else if (!FAmethystGitSourceControlCommand::IsQueryCanceled())
+		{
+			UE_LOG(LogSourceControl, Warning, TEXT("Could not verify Git LFS ownership. Read-only files were left unchanged."));
+		}
 	}
 
 	// The above cannot detect deleted assets since there is no file left to enumerate (either by the Content Browser or by git ls-files)
