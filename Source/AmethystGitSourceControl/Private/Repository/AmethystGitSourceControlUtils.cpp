@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T12:37:15-03:00
+//  Modification Date : 2026-12-29T12:46:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -212,6 +212,48 @@ static FString ResolveSelectionOwner(const FString& File, const FString& Git, co
 		Owners.Add(Dir, Owner);
 	}
 	return Owner;
+}
+
+TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TArray<FString>& Files, bool bAutoAdd)
+{
+	TMap<FString, FString> Owners;
+	TMap<FString, TArray<FString>> Groups;
+	for (const FString& File : Files)
+	{
+		if (!File.Contains(TEXT("\"")) && !IFileManager::Get().IsSymlink(*File))
+		{
+			const FString Owner = ResolveSelectionOwner(File, Git, Root, Owners);
+			if (!Owner.IsEmpty())
+			{
+				Groups.FindOrAdd(Owner).Add(File);
+			}
+		}
+	}
+
+	TArray<FString> Options{ TEXT("--cached") };
+	if (bAutoAdd)
+	{
+		Options.Add(TEXT("--others"));
+		Options.Add(TEXT("--exclude-standard"));
+	}
+	Options.Add(TEXT("--"));
+
+	TSet<FString> Eligible;
+	for (const auto& Group : Groups)
+	{
+		TArray<FString> Rows, Errors;
+		if (!RunCommand(TEXT("-c core.quotePath=false --literal-pathspecs ls-files"), Git, Group.Key, Options, Group.Value, Rows, Errors))
+		{
+			UE_LOG(LogSourceControl, Warning, TEXT("Could not check rename sources in %s: %s"), *Group.Key, *FString::Join(Errors, TEXT("\n")));
+			continue;
+		}
+		for (FString& Row : Rows)
+		{
+			Row.RemoveFromEnd(TEXT("\r"));
+			Eligible.Add(Group.Key / Row);
+		}
+	}
+	return Eligible;
 }
 
 bool PrepareRepositoryFiles(TArray<FString>& Files, const FString& Git, const FString& Root, bool bStatusOnly, FString& OutRoot, TArray<FString>& Errors)

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:16:45-03:00
+//  Modification Date : 2026-12-29T12:46:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -374,5 +374,7 @@ private:
 	TUniquePtr<FQueuedThreadPool> StagingPool;
 	TMap<FString, TSharedFuture<bool>> PendingStaging;
 	FDelegateHandle SavedHandle;
+	/** Sources eligible for the current AssetTools rename, captured before deletion. */
+	TSet<FString> RenameSources;
 	FDelegateHandle RenamedHandle;
 };

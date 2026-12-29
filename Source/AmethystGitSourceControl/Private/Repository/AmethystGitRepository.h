@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-29T12:46:53-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -77,6 +77,16 @@ namespace AmethystGitSourceControlUtils
  */
 TArray<FString> GetProjectContentDirectories(const FString& ProjectDirectory, const TArray<FString>& PluginContentDirectories);
 
+
+/**
+ * @brief Capture eligible rename sources before AssetTools can remove them from the index.
+ * @param[in] Git Configured Git executable.
+ * @param[in] Root Absolute worktree root.
+ * @param[in] Files Absolute source package filenames.
+ * @param[in] bAutoAdd Include untracked files allowed by Git's ignore rules.
+ * @return Absolute paths eligible for staging at their new locations.
+ */
+TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TArray<FString>& Files, bool bAutoAdd);
 
 /**
  * Resolve one repository for a complete selection before dispatching any work.

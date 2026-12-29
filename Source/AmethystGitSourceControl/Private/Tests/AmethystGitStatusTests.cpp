@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T12:33:43-03:00
+//  Modification Date : 2026-12-29T12:47:33-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -23,6 +23,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Repository/AmethystGitRepository.h"
 #include "Repository/AmethystGitStatus.h"
 #include "AmethystGitSourceControlUtils.h"
 #include "AmethystGitSourceControlModule.h"
@@ -33,6 +36,56 @@
 
 namespace AmethystGitSourceControlUtils
 {
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystGitRenameSourcesTest, "Amethyst.Git.Status.RenameSources", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystGitRenameSourcesTest::RunTest(const FString& Parameters)
+{
+	const FString Git = FindGitBinaryPath();
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("GitRenameTests") / FGuid::NewGuid().ToString());
+	if (Git.IsEmpty() || !IFileManager::Get().MakeDirectory(*Root, true))
+	{
+		AddError(TEXT("A local Git executable and writable test directory are required."));
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Root, false, true);
+	};
+	const FString Staged = Root / TEXT("Staged asset.uasset");
+	const FString NewFile = Root / TEXT("New.uasset");
+	const FString Ignored = Root / TEXT("Ignored.uasset");
+	const TArray<FString> Files{ Staged, NewFile, Ignored };
+	TArray<FString> Rows, Errors;
+	if (!RunCommand(TEXT("init"), Git, Root, { TEXT("--quiet") }, {}, Rows, Errors) || !FPaths::DirectoryExists(Root / TEXT(".git")) ||
+		!FFileHelper::SaveStringToFile(TEXT("Ignored.uasset\n"), *(Root / TEXT(".gitignore"))))
+	{
+		AddError(TEXT("Could not initialize the isolated rename repository."));
+		return false;
+	}
+	for (const FString& File : Files)
+	{
+		if (!FFileHelper::SaveStringToFile(TEXT("asset"), *File))
+		{
+			AddError(TEXT("Could not create the test asset."));
+			return false;
+		}
+	}
+	if (!RunCommand(TEXT("add"), Git, Root, { TEXT("--") }, { Staged }, Rows, Errors))
+	{
+		AddError(FString::Join(Errors, TEXT("\n")));
+		return false;
+	}
+	for (bool bAutoAdd : { false, true })
+	{
+		const TSet<FString> Sources = GetRenameSources(Git, Root, Files, bAutoAdd);
+		TestTrue(TEXT("Preserve staged additions before the first commit"), Sources.Contains(Staged));
+		TestEqual(TEXT("Untracked assets follow Auto Add"), Sources.Contains(NewFile), bAutoAdd);
+		TestFalse(TEXT("Ignored sources stay out of the index"), Sources.Contains(Ignored));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAmethystGitTargetedStatusTest, "Amethyst.Git.Status.TargetedChangelists", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
