@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T20:54:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -187,6 +187,9 @@ public:
 	/** Git remote origin url */
 	inline const FString& GetRemoteUrl() const { return RemoteUrl; }
 
+	/** @return True if Git successfully enumerated an empty list of remotes. */
+	bool IsLocalOnly() const { return bLocalOnly.Load(); }
+
 	inline const FString& GetLockUser() const { return LockUser; }
 
 	/**
@@ -257,6 +260,7 @@ private:
 
 	/** Is git repository found. */
 	bool bGitRepositoryFound = false;
+	TAtomic<bool> bLocalOnly{ false };
 
 	/** Is LFS locking enabled? */
 	bool bUsingGitLfsLocking = false;

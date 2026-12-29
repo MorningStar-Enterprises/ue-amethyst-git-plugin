@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T20:57:55-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -67,7 +67,7 @@ FName FAmethystGitConnectWorker::GetName() const
 
 bool FAmethystGitConnectWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 {
-	// The connect worker checks if we are connected to the remote server.
+	// Local repositories only require successful discovery. Validate configured remotes separately.
 	check(InCommand.Operation->GetName() == GetName());
 	TSharedRef<FConnect, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FConnect>(InCommand.Operation);
 
@@ -96,16 +96,19 @@ bool FAmethystGitConnectWorker::Execute(FAmethystGitSourceControlCommand& InComm
 		return false;
 	}
 
-	// Get default branch: git remote show
+	bool bHasRemote = false;
+	if (!AmethystGitSourceControlUtils::QueryRemotes(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, bHasRemote, InCommand.ResultInfo.ErrorMessages))
+	{
+		Operation->SetErrorText(LOCTEXT("GitRepositoryFailed", "Could not inspect the Git repository."));
+		InCommand.bCommandSuccessful = false;
+		return false;
+	}
+	if (!bHasRemote)
+	{
+		InCommand.bCommandSuccessful = true;
+		return true;
+	}
 
-	TArray<FString> Parameters{
-		TEXT("-h"), // Only limit to branches
-		TEXT("-q")  // Skip printing out remote URL, we don't use it
-	};
-
-	// Check if remote matches our refs.
-	// Could be useful in the future, but all we want to know right now is if connection is up.
-	// Parameters.Add("--exit-code");
 	TArray<FString> InfoMessages;
 	TArray<FString> ErrorMessages;
 	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::RunCommand(
@@ -244,8 +247,25 @@ bool FAmethystGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InComm
 
 	TSharedRef<FCheckIn, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCheckIn>(InCommand.Operation);
 
-	// make a temp file to place our commit message in
+	// Inspect the owning working tree before creating a commit or pushing existing commits.
 	const bool bDoCommit = InCommand.Files.Num() > 0;
+	bool bHasRemote = false;
+	if (!AmethystGitSourceControlUtils::QueryRemotes(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, bHasRemote, InCommand.ResultInfo.ErrorMessages))
+	{
+		InCommand.bCommandSuccessful = false;
+		return false;
+	}
+	// A remote added outside the editor must not turn a local submission into a push.
+	const FAmethystGitSourceControlProvider& ActiveProvider = FAmethystGitSourceControlModule::Get().GetProvider();
+	if (ActiveProvider.IsLocalOnly() && FPaths::IsSamePath(InCommand.PathToRepositoryRoot, ActiveProvider.GetPathToRepositoryRoot()))
+	{
+		bHasRemote = false;
+	}
+	if (!bHasRemote && !bDoCommit)
+	{
+		InCommand.ResultInfo.ErrorMessages.Add(TEXT("Push requires a configured Git remote."));
+		return false;
+	}
 	const FText& CommitMsg = bDoCommit ? Operation->GetDescription() : EmptyCommitMsg;
 	FAmethystGitScopedTempFile CommitMsgFile(CommitMsg);
 	if (CommitMsgFile.GetFilename().Len() > 0)
@@ -278,15 +298,14 @@ bool FAmethystGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InComm
 				InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, InCommand.CommitId, InCommand.CommitSummary);
 		}
 
-		// Collect difference between the remote and what we have on top of remote locally. This is to handle unpushed commits other than the one we just did.
-		// Doesn't matter that we're not synced. Because our local branch is always based on the remote.
-		const bool bKeepCheckedOut = InCommand.bUsingGitLfsLocking && Operation->GetKeepCheckedOut();
+		// Only remote submissions need a list of pending files. Local commits still refresh the cache below.
+		const bool bKeepCheckedOut = bHasRemote && InCommand.bUsingGitLfsLocking && Operation->GetKeepCheckedOut();
 		const FString OutputFormat = bKeepCheckedOut ? TEXT("--name-status") : TEXT("--name-only");
 		TArray<FString> DeletedFiles;
 		TArray<FString> CommittedFiles;
 		FString BranchName;
-		bool bDiffSuccess;
-		if (AmethystGitSourceControlUtils::GetRemoteBranchName(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, BranchName))
+		bool bDiffSuccess = true;
+		if (bHasRemote && AmethystGitSourceControlUtils::GetRemoteBranchName(InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, BranchName))
 		{
 			TArray<FString> Parameters{ OutputFormat, "--no-renames", FString::Printf(TEXT("%s...HEAD"), *BranchName), "--" };
 			bDiffSuccess = AmethystGitSourceControlUtils::RunCommand(
@@ -298,7 +317,7 @@ bool FAmethystGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InComm
 				CommittedFiles,
 				InCommand.ResultInfo.ErrorMessages);
 		}
-		else
+		else if (bHasRemote)
 		{
 			// Get all non-remote commits and list out their files
 			TArray<FString> Parameters{ OutputFormat, "--no-renames", "--pretty=", "HEAD", "--not", "--remotes=origin", "--" };
@@ -430,7 +449,7 @@ bool FAmethystGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InComm
 
 		// Capture owned locks before evicting deleted states. A retry may have no local state
 		// at all, so use the pushed paths and the owning repository's current LFS listing.
-		if (InCommand.bUsingGitLfsLocking)
+		if (bHasRemote && InCommand.bUsingGitLfsLocking)
 		{
 			TArray<FString> LockedFiles;
 			const bool bPushed = bUnpushedFiles && InCommand.bCommandSuccessful;
@@ -884,6 +903,11 @@ FName FAmethystGitSyncWorker::GetName() const
 
 bool FAmethystGitSyncWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 {
+	if (FAmethystGitSourceControlModule::Get().GetProvider().IsLocalOnly())
+	{
+		InCommand.ResultInfo.ErrorMessages.Add(TEXT("Sync requires a configured Git remote."));
+		return false;
+	}
 	TArray<FString> Results;
 	const bool bFetched = AmethystGitSourceControlUtils::FetchRemote(
 		InCommand.PathToGitBinary, InCommand.PathToRepositoryRoot, false, InCommand.ResultInfo.InfoMessages, InCommand.ResultInfo.ErrorMessages);
@@ -926,7 +950,11 @@ FName FAmethystGitFetch::GetName() const
 
 FText FAmethystGitFetch::GetInProgressString() const
 {
-	return LOCTEXT("SourceControl_Push", "Fetching from remote origin...");
+	if (bUpdateStatus)
+	{
+		return LOCTEXT("AmethystRefreshStatus", "Refreshing revision control status...");
+	}
+	return LOCTEXT("AmethystFetch", "Fetching from remote origin...");
 }
 
 FName FAmethystGitFetchWorker::GetName() const
@@ -936,12 +964,14 @@ FName FAmethystGitFetchWorker::GetName() const
 
 bool FAmethystGitFetchWorker::Execute(FAmethystGitSourceControlCommand& InCommand)
 {
-	InCommand.bCommandSuccessful = AmethystGitSourceControlUtils::FetchRemote(
-		InCommand.PathToGitBinary,
-		InCommand.PathToRepositoryRoot,
-		InCommand.bUsingGitLfsLocking,
-		InCommand.ResultInfo.InfoMessages,
-		InCommand.ResultInfo.ErrorMessages);
+	const bool bLocalOnly = FAmethystGitSourceControlModule::Get().GetProvider().IsLocalOnly();
+	InCommand.bCommandSuccessful = bLocalOnly ||
+		AmethystGitSourceControlUtils::FetchRemote(
+									   InCommand.PathToGitBinary,
+									   InCommand.PathToRepositoryRoot,
+									   InCommand.bUsingGitLfsLocking,
+									   InCommand.ResultInfo.InfoMessages,
+									   InCommand.ResultInfo.ErrorMessages);
 	if (!InCommand.bCommandSuccessful)
 	{
 		return false;

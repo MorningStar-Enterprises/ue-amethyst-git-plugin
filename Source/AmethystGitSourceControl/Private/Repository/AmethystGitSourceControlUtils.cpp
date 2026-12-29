@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:15:48-03:00
+//  Modification Date : 2026-12-28T20:54:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -843,6 +843,17 @@ bool GetCommitInfo(const FString& InPathToGitBinary, const FString& InRepository
 	}
 
 	return bResults;
+}
+
+bool QueryRemotes(const FString& InPathToGitBinary, const FString& InRepositoryRoot, bool& bOutHasRemote, TArray<FString>& OutErrors)
+{
+	TArray<FString> Remotes;
+	if (InRepositoryRoot.IsEmpty() || !RunCommand(TEXT("remote"), InPathToGitBinary, InRepositoryRoot, {}, {}, Remotes, OutErrors))
+	{
+		return false;
+	}
+	bOutHasRemote = !Remotes.IsEmpty();
+	return true;
 }
 
 bool GetRemoteUrl(const FString& InPathToGitBinary, const FString& InRepositoryRoot, FString& OutRemoteUrl)
@@ -1809,6 +1820,10 @@ void CheckRemote(
 		return;
 	}
 	FAmethystGitSourceControlProvider& Provider = AmethystGitSourceControl->GetProvider();
+	if (Provider.IsLocalOnly() && FPaths::IsSamePath(InRepositoryRoot, Provider.GetPathToRepositoryRoot()))
+	{
+		return;
+	}
 	const TArray<FString> StatusBranches = Provider.GetStatusBranchNames();
 
 	TSet<FString> BranchesToDiff{ StatusBranches };

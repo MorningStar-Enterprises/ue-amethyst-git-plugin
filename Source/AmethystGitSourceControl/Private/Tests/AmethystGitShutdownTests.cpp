@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T22:14:40-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T20:57:55-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -131,6 +131,13 @@ bool FAmethystFetchPolicyTest::RunTest(const FString& Parameters)
 	Provider.NextFetchTime = 30.0;
 	TestFalse(TEXT("No early polling"), Provider.CanAutoFetch(29.0, false, false));
 	TestTrue(TEXT("Editor fetch due"), Provider.CanAutoFetch(30.0, false, false));
+	Provider.bLocalOnly = true;
+	Provider.bUsingGitLfsLocking = true;
+	TestFalse(TEXT("Local repositories do not require checkout"), Provider.UsesCheckout());
+	TestFalse(TEXT("Local files remain writable"), Provider.UsesLocalReadOnlyState());
+	TestFalse(TEXT("Local repositories never fetch"), Provider.CanAutoFetch(30.0, false, false));
+	Provider.bLocalOnly = false;
+	TestTrue(TEXT("Local mode preserves the locking preference"), Provider.UsesCheckout());
 	TestFalse(TEXT("No polling during cook"), Provider.CanAutoFetch(60.0, true, false));
 	TestFalse(TEXT("No unattended polling"), Provider.CanAutoFetch(60.0, false, true));
 	Provider.Close();

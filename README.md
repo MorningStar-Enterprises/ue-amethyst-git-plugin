@@ -7,7 +7,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-27T23:16:37-03:00
+#  Modification Date : 2026-12-28T20:54:59-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -52,12 +52,14 @@ These are [Go runtime requirements](https://go.dev/wiki/MinimumRequirements#oper
 
 ## Install
 
-1. Close Unreal Editor. Install Git and configure a name, email and credentials for your project remote. Verify access with `git ls-remote origin` from the project repository.
+1. Close Unreal Editor. Install Git and configure your commit name and email. Use an existing repository or run `git init` in the project directory. If you use a remote, verify access with `git ls-remote origin` from the project repository.
 2. Place **one copy** of the plugin under `Engine/Plugins/AmethystGitPlugin/` for all projects or `<Project>/Plugins/AmethystGitPlugin/` for one project. The directory must contain `AmethystGitSourceControl.uplugin`, `Source/`, `Resources/` and, for the GitHub distribution, the client for the host.
 3. For a source installation, regenerate project files and build the corresponding editor target in **Development Editor**. For a precompiled installation, use binaries built for the exact editor build ID. Rebuild from source if it differs.
 4. In **Edit → Plugins → Source Control**, enable **Amethyst Git Source Control** and restart if prompted. In the revision control picker choose **Git (Amethyst)** on the Amethyst fork or **AmethystGitSourceControl** if the editor shows the internal provider ID. The built-in Git provider can remain installed.
 
 ## Configure
+
+**Local repositories** work before the first commit. With no remotes configured, **Submit** commits locally and **Refresh** reads the working tree. Automatic fetch and LFS locking are disabled. LFS storage remains independent of locking. Restart the editor after adding or removing a remote to refresh the provider settings. An unreachable remote still reports a connection error.
 
 ### Git and Git LFS
 

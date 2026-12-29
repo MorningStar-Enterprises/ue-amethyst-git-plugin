@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:15:48-03:00
+//  Modification Date : 2026-12-28T20:54:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -89,7 +89,7 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion()
 #define TT_RepoRoot LOCTEXT("RepositoryRootLabel_Tooltip", "Path to the root of the Git repository")
 #define TT_UserName LOCTEXT("UserNameLabel_Tooltip", "Git Username fetched from local config")
 #define TT_Email LOCTEXT("GitUserEmail_Tooltip", "Git E-mail fetched from local config")
-#define TT_LFS LOCTEXT("UseGitLfsLocking_Tooltip", "Uses Git LFS File Locking workflow (CheckOut and Commit/Push).")
+#define TT_LFS LOCTEXT("UseGitLfsLocking_Tooltip", "Git LFS file locking requires a remote. Local repositories can still use Git LFS storage.")
 
 	// clang-format off
 	ChildSlot
@@ -222,13 +222,13 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion()
 			ROW_LEFT( 10.0f )
 			[
 				SNew(SCheckBox)
-				.IsChecked(Self::IsUsingGitLfsLocking())
+				.IsChecked(this, &Self::IsUsingGitLfsLocking)
 				.OnCheckStateChanged(this, &Self::OnCheckedUseGitLfsLocking)
 				.IsEnabled(this, &Self::CanUseGitLfsLocking)
 				.Content()
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("UseGitLfsLocking", "Uses Git LFS"))
+					.Text(LOCTEXT("UseGitLfsLocking", "LFS locking"))
 					.ToolTipText( TT_LFS )
 				]
 			]
@@ -394,8 +394,7 @@ bool SAmethystGitSourceControlSettings::CanUseGitLfsLocking() const
 {
 	const FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
 
-	const bool bGitAttributesCreated = true;
-	return (bAutoCreateGitAttributes || bGitAttributesCreated);
+	return !AmethystGitSourceControl.GetProvider().IsLocalOnly();
 }
 
 FReply SAmethystGitSourceControlSettings::OnClickedInitializeGitRepository()
@@ -669,7 +668,7 @@ void SAmethystGitSourceControlSettings::OnCheckedUseGitLfsLocking(ECheckBoxState
 bool SAmethystGitSourceControlSettings::GetIsUsingGitLfsLocking() const
 {
 	const FAmethystGitSourceControlModule& AmethystGitSourceControl = FAmethystGitSourceControlModule::Get();
-	return AmethystGitSourceControl.AccessSettings().IsUsingGitLfsLocking();
+	return CanUseGitLfsLocking() && AmethystGitSourceControl.AccessSettings().IsUsingGitLfsLocking();
 }
 
 ECheckBoxState SAmethystGitSourceControlSettings::IsUsingGitLfsLocking() const

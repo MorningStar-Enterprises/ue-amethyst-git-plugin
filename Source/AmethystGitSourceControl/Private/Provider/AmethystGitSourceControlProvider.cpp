@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T20:54:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -201,39 +201,54 @@ void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 			{
 				return false;
 			}
-			AmethystGitSourceControlUtils::GetRemoteBranchName(PathToGitBinary, PathToRepositoryRoot, RemoteBranchName);
-			AmethystGitSourceControlUtils::GetRemoteUrl(PathToGitBinary, PathToRepositoryRoot, RemoteUrl);
-			const TArray<FString> Files{ TEXT("*.uasset"), TEXT("*.umap") };
-			TArray<FString> LockableErrorMessages;
-			if (!AmethystGitSourceControlUtils::CheckLFSLockable(PathToGitBinary, PathToRepositoryRoot, Files, LockableErrorMessages))
+			bool bHasRemote = false;
+			TArray<FString> RemoteErrors;
+			if (!AmethystGitSourceControlUtils::QueryRemotes(PathToGitBinary, PathToRepositoryRoot, bHasRemote, RemoteErrors))
 			{
-				bUsingGitLfsLocking = false;
-				for (const auto& ErrorMessage : LockableErrorMessages)
+				for (const FString& Error : RemoteErrors)
 				{
-					UE_LOG(LogSourceControl, Error, TEXT("%s"), *ErrorMessage);
+					UE_LOG(LogSourceControl, Error, TEXT("%s"), *Error);
 				}
+				return false;
 			}
-			else if (bUsingGitLfsLocking)
+			bLocalOnly = !bHasRemote;
+			RemoteBranchName.Reset();
+			RemoteUrl.Reset();
+			if (bHasRemote)
 			{
-				if (!AmethystGitSourceControlUtils::IsFileLFSLockable(".umap") || !AmethystGitSourceControlUtils::IsFileLFSLockable(".uasset"))
+				AmethystGitSourceControlUtils::GetRemoteBranchName(PathToGitBinary, PathToRepositoryRoot, RemoteBranchName);
+				AmethystGitSourceControlUtils::GetRemoteUrl(PathToGitBinary, PathToRepositoryRoot, RemoteUrl);
+				const TArray<FString> Files{ TEXT("*.uasset"), TEXT("*.umap") };
+				TArray<FString> LockableErrorMessages;
+				if (!AmethystGitSourceControlUtils::CheckLFSLockable(PathToGitBinary, PathToRepositoryRoot, Files, LockableErrorMessages))
 				{
-					UE_LOG(
-						LogSourceControl,
-						Error,
-						TEXT("Git LFS locking is disabled. Mark both *.uasset and *.umap as lockable in the repository root .gitattributes file."));
 					bUsingGitLfsLocking = false;
+					for (const auto& ErrorMessage : LockableErrorMessages)
+					{
+						UE_LOG(LogSourceControl, Error, TEXT("%s"), *ErrorMessage);
+					}
 				}
-				else
+				else if (bUsingGitLfsLocking)
 				{
-					UE_LOG(LogSourceControl, Log, TEXT("Git LFS Locking is enabled."));
+					if (!AmethystGitSourceControlUtils::IsFileLFSLockable(".umap") || !AmethystGitSourceControlUtils::IsFileLFSLockable(".uasset"))
+					{
+						UE_LOG(
+							LogSourceControl,
+							Error,
+							TEXT("Git LFS locking is disabled. Mark both *.uasset and *.umap as lockable in the repository root .gitattributes file."));
+						bUsingGitLfsLocking = false;
+					}
+					else
+					{
+						UE_LOG(LogSourceControl, Log, TEXT("Git LFS Locking is enabled."));
+					}
 				}
 			}
-
 			const TArray<FString> ProjectDirs = AmethystGitSourceControlUtils::GetSourceControlledAssetPaths();
 
 			TArray<FString> StatusErrorMessages;
 			if (!AmethystGitSourceControlUtils::RunUpdateStatus(
-					PathToGitBinary, PathToRepositoryRoot, bUsingGitLfsLocking, ProjectDirs, StatusErrorMessages, States))
+					PathToGitBinary, PathToRepositoryRoot, UsesCheckout(), ProjectDirs, StatusErrorMessages, States))
 			{
 				return false;
 			}
@@ -416,6 +431,7 @@ void FAmethystGitSourceControlProvider::Close()
 
 	bGitAvailable = false;
 	bGitRepositoryFound = false;
+	bLocalOnly = false;
 	UserName.Empty();
 	UserEmail.Empty();
 }
@@ -462,7 +478,7 @@ FText FAmethystGitSourceControlProvider::GetStatusText() const
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("IsAvailable"), (IsEnabled() && IsAvailable()) ? LOCTEXT("Yes", "Yes") : LOCTEXT("No", "No"));
 	Args.Add(TEXT("RepositoryName"), FText::FromString(PathToRepositoryRoot));
-	Args.Add(TEXT("RemoteUrl"), FText::FromString(RemoteUrl));
+	Args.Add(TEXT("RemoteUrl"), IsLocalOnly() ? LOCTEXT("LocalOnly", "Local only") : FText::FromString(RemoteUrl));
 	Args.Add(TEXT("UserName"), FText::FromString(UserName));
 	Args.Add(TEXT("UserEmail"), FText::FromString(UserEmail));
 	Args.Add(TEXT("BranchName"), FText::FromString(BranchName));
@@ -739,7 +755,7 @@ void FAmethystGitSourceControlProvider::CancelOperation(const FSourceControlOper
 
 bool FAmethystGitSourceControlProvider::UsesLocalReadOnlyState() const
 {
-	return bUsingGitLfsLocking; // Git LFS Lock uses read-only state
+	return !IsLocalOnly() && bUsingGitLfsLocking; // Git LFS Lock uses read-only state
 }
 
 bool FAmethystGitSourceControlProvider::UsesChangelists() const
@@ -749,7 +765,7 @@ bool FAmethystGitSourceControlProvider::UsesChangelists() const
 
 bool FAmethystGitSourceControlProvider::UsesCheckout() const
 {
-	return bUsingGitLfsLocking; // Git LFS Lock uses read-only state
+	return !IsLocalOnly() && bUsingGitLfsLocking; // Git LFS Lock uses read-only state
 }
 
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
@@ -920,8 +936,8 @@ void FAmethystGitSourceControlProvider::ProcessPackageTasks()
 
 bool FAmethystGitSourceControlProvider::CanAutoFetch(double Now, bool bCommandlet, bool bUnattended) const
 {
-	return !bClosing && !bCommandlet && !bUnattended && !IsEngineExitRequested() && bGitRepositoryFound && NextFetchTime > 0.0 && Now >= NextFetchTime &&
-		CommandQueue.IsEmpty() && !Initialization.IsValid();
+	return !bClosing && !bCommandlet && !bUnattended && !IsEngineExitRequested() && bGitRepositoryFound && !IsLocalOnly() && NextFetchTime > 0.0 &&
+		Now >= NextFetchTime && CommandQueue.IsEmpty() && !Initialization.IsValid();
 }
 
 #if ENGINE_MAJOR_VERSION == 5

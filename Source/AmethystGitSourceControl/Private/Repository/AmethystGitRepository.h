@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-28T20:54:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -159,6 +159,15 @@ bool GetRemoteBranchesWildcard(const FString& InPathToGitBinary, const FString& 
  * @return true if the command succeeded and returned no errors
  */
 bool GetCommitInfo(const FString& InPathToGitBinary, const FString& InRepositoryRoot, FString& OutCommitId, FString& OutCommitSummary);
+
+/**
+ * @param[in] InPathToGitBinary Git executable.
+ * @param[in] InRepositoryRoot Working tree to inspect.
+ * @param[out] bOutHasRemote Whether any remote is configured, regardless of name or reachability.
+ * @param[out] OutErrors Diagnostics from Git.
+ * @return True if Git successfully enumerated the remotes, including an empty list.
+ */
+bool QueryRemotes(const FString& InPathToGitBinary, const FString& InRepositoryRoot, bool& bOutHasRemote, TArray<FString>& OutErrors);
 
 /**
  * Get the URL of the "origin" defaut remote server
