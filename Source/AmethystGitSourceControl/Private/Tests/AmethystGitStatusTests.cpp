@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-28T22:52:42-03:00
+//  Modification Date : 2026-12-29T03:16:45-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -29,6 +29,7 @@
 #include "AmethystGitSourceControlState.h"
 #include "Provider/AmethystGitSourceControlChangelistState.h"
 #include "Misc/Paths.h"
+#include "SourceControlOperations.h"
 
 namespace AmethystGitSourceControlUtils
 {
@@ -73,4 +74,42 @@ bool FAmethystMixedStatusTest::RunTest(const FString& Parameters)
 	return true;
 }
 } // namespace AmethystGitSourceControlUtils
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAmethystExternalStatusTest, "Amethyst.Git.Status.ExternalPaths", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAmethystExternalStatusTest::RunTest(const FString& Parameters)
+{
+	FAmethystGitSourceControlProvider Provider;
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("Repository"));
+	Provider.PathToRepositoryRoot = Root;
+	Provider.bGitRepositoryFound = true;
+	const TArray<FString> External{ TEXT("/Temp/"), TEXT("/Memory/Transient"), Root + TEXT("-Other/Content/"), Root / TEXT("../Engine/Asset.uasset") };
+	const TArray<FString> Mixed{ External[0], Root / TEXT("Content/Temp/A.uasset"), External[1], Root / TEXT("Content/Memory/B.uasset"), External[2],
+								 External[3] };
+	TArray<FSourceControlStateRef> States;
+	ISourceControlProvider& SourceControl = Provider;
+	TestTrue(TEXT("Mixed lookup succeeds"), SourceControl.GetState(Mixed, States, EStateCacheUsage::Use) == ECommandResult::Succeeded);
+	TestEqual(TEXT("Preserve input count"), States.Num(), Mixed.Num());
+	for (int32 Index = 0; Index < States.Num() && Index < Mixed.Num(); ++Index)
+	{
+		TestEqual(TEXT("Preserve order"), States[Index]->GetFilename(), Mixed[Index]);
+	}
+	TestEqual(TEXT("Only local assets are cached"), Provider.StateCache.Num(), 2);
+	TestTrue(TEXT("Real Temp folder retained"), Provider.StateCache.Contains(Mixed[1]));
+	TestTrue(TEXT("Real Memory folder retained"), Provider.StateCache.Contains(Mixed[3]));
+	int32 Calls = 0;
+	const auto Op = ISourceControlOperation::Create<FUpdateStatus>();
+	const auto Done = FSourceControlOperationComplete::CreateLambda(
+		[&](const FSourceControlOperationRef&, ECommandResult::Type Result)
+		{
+			++Calls;
+			TestTrue(TEXT("Skipped refresh completes successfully"), Result == ECommandResult::Succeeded);
+		});
+	TestTrue(TEXT("External selection is a no-op"), SourceControl.Execute(Op, External, EConcurrency::Asynchronous, Done) == ECommandResult::Succeeded);
+	TestEqual(TEXT("Single completion"), Calls, 1);
+	TestTrue(TEXT("No status errors"), Op->GetResultInfo().ErrorMessages.IsEmpty());
+	Provider.Close();
+	return true;
+}
 #endif

@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:07:45-03:00
+//  Modification Date : 2026-12-29T03:16:45-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -490,19 +490,17 @@ void FAmethystGitSourceControlProvider::Close()
 
 TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> FAmethystGitSourceControlProvider::GetStateInternal(const FString& Filename)
 {
-	TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe>* State = StateCache.Find(Filename);
-	if (State != NULL)
+	if (const auto* Cached = StateCache.Find(Filename))
 	{
-		// found cached item
-		return (*State);
+		return *Cached;
 	}
-	else
+	// Callers match states by input index. Preserve that slot without retaining engine or virtual packages.
+	auto State = MakeShared<FAmethystGitSourceControlState, ESPMode::ThreadSafe>(Filename);
+	if (PathToRepositoryRoot.IsEmpty() || FPaths::IsUnderDirectory(Filename, PathToRepositoryRoot))
 	{
-		// cache an unknown state for this item
-		TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> NewState = MakeShareable(new FAmethystGitSourceControlState(Filename));
-		StateCache.Add(Filename, NewState);
-		return NewState;
+		StateCache.Add(Filename, State);
 	}
+	return State;
 }
 
 #if ENGINE_MAJOR_VERSION == 5
@@ -702,6 +700,21 @@ ECommandResult::Type FAmethystGitSourceControlProvider::Execute(
 	}
 
 	TArray<FString> AbsoluteFiles = SourceControlHelpers::AbsoluteFilenames(InFiles);
+	// Browsing assets can include /Temp/, /Memory/ and installed engine content.
+	// Only status may drop unrelated paths. An explicit selection must never expand to a full refresh.
+	if (InOperation->GetName() == "UpdateStatus" && !AbsoluteFiles.IsEmpty())
+	{
+		AbsoluteFiles.RemoveAll(
+			[this](const FString& File)
+			{
+				return !FPaths::IsUnderDirectory(File, PathToRepositoryRoot);
+			});
+		if (AbsoluteFiles.IsEmpty())
+		{
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Succeeded);
+			return ECommandResult::Succeeded;
+		}
+	}
 
 	// Snapshot the selected list before dispatch. An empty list must never expand to the repository.
 	if (InOperation->GetName() == "RevertUnchanged" && InFiles.IsEmpty() && InChangelist.IsValid())

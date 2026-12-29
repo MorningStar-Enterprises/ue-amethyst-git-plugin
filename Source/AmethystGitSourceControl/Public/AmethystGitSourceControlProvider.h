@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:07:45-03:00
+//  Modification Date : 2026-12-29T03:16:45-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -196,7 +196,7 @@ public:
 	 * @brief Look up or initialize the cached state for one file.
 	 *
 	 * @param[in] Filename Absolute file path used as the cache key.
-	 * @return Shared state retained by the provider.
+	 * @return Cached repository state or a transient unknown state for paths outside the worktree.
 	 */
 	TSharedRef<FAmethystGitSourceControlState, ESPMode::ThreadSafe> GetStateInternal(const FString& Filename);
 
@@ -351,6 +351,7 @@ private:
 	friend class FAmethystQueryCancelTest;
 	friend class FAmethystEarlyCloseTest;
 	friend class FAmethystFetchPolicyTest;
+	friend class FAmethystExternalStatusTest;
 #endif
 	bool CanAutoFetch(double Now, bool bCommandlet, bool bUnattended) const;
 
