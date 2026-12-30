@@ -7,7 +7,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-28T20:54:59-03:00
+#  Modification Date : 2026-12-29T23:40:25-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -21,7 +21,7 @@
 > Git revision control for Unreal Editor, with Git LFS locking, Blueprint history and separate staged and working changes.
 
 ![Plugin version](https://img.shields.io/badge/Plugin-1.0-A034F5)
-![Unreal Engine 5.9](https://img.shields.io/badge/Unreal_Engine-5.9-202024)
+![Unreal Engine 5.7–5.9](https://img.shields.io/badge/Unreal_Engine-5.7%20to%205.9-202024)
 [![Amethyst 5.9 fork](https://img.shields.io/badge/Amethyst_fork-5.9-A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-edition)
 ![Git LFS](https://img.shields.io/badge/Git_LFS-3.8.1-545464)
 [![License](https://img.shields.io/badge/License-MIT-202024)](LICENSE.txt)
@@ -30,20 +30,22 @@
 
 ## Compatibility
 
-Amethyst Git Source Control targets **Unreal Engine 5.9** and [**Amethyst 5.9**, MorningStar Enterprises’ fork of Unreal Engine](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). The plugin uses Unreal Editor’s source control interfaces and is excluded from game targets.
+Amethyst Git Source Control targets **Unreal Engine 5.7, 5.8 and 5.9** and [**Amethyst 5.9**, MorningStar Enterprises’ fork of Unreal Engine](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). The plugin uses Unreal Editor’s source control interfaces and is excluded from game targets.
 
 | Editor | Installation | Validation |
 | --- | --- | --- |
-| Unreal Engine 5.9 (Epic) | Build the source package for your editor or install the Fab distribution. | Stock editor build and runtime tests pending. |
+| Unreal Engine 5.7–5.9 (Epic) | Build from source for each editor version. | Development Editor on Windows x64. All 40 plugin tests passed on 5.7.4, 5.8.4 and 5.9.0. |
 | Amethyst 5.9 (fork) | Build from source or use the matching Win64 release binaries. | Tested on the 5.9.0 fork with Development Editor, Windows x64, Git for Windows 2.55.0 and Git LFS 3.8.1. |
 
-The fork adds a friendly provider label and skips already-owned packages in mixed Content Browser checkout selections. These editor changes are maintained in the [engine fork](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). Earlier engine versions have not been tested.
+The fork adds a friendly provider label and skips already-owned packages in mixed Content Browser checkout selections. These editor changes are maintained in the [engine fork](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). UE 5.6 and earlier are unsupported.
+
+The source descriptor omits `EngineVersion` so the same checkout loads across supported versions. Build separate binaries for each editor. When preparing a version-specific distribution, set `EngineVersion` in the packaged descriptor to the matching minor release (for example, `5.7.0`). The original v1.0 archive predates support for 5.7 and 5.8.
 
 ### GitHub distribution
 
 | Host | Bundled client | OS floor for the bundled client | Editor validation |
 | --- | --- | --- | --- |
-| Windows x64 | `git-lfs.exe` | Windows 10 or Windows Server 2016 | Amethyst 5.9 (fork) |
+| Windows x64 | `git-lfs.exe` | Windows 10 or Windows Server 2016 | Unreal Engine 5.7–5.9 and Amethyst 5.9 (fork) |
 | Linux x64 | `git-lfs` | Linux kernel 3.2 | Pending |
 | macOS Intel | `git-lfs-mac-amd64` | macOS 13 Ventura | Pending |
 | macOS Apple Silicon | `git-lfs-mac-arm64` | macOS 13 Ventura | Pending |
@@ -85,6 +87,8 @@ Verify both patterns with `git check-attr lockable -- "*.uasset" "*.umap"`. Both
 
 ## Daily workflow
 
+When moving assets in the Content Browser, the provider preserves tracked files and staged additions. **Automatically Add New Files** controls whether untracked assets are added at their new paths. Git ignore rules still apply. On UE 5.7 and 5.8 the provider uses Asset Registry events and cached source control state. Refresh status before moving assets if you changed the index outside the editor.
+
 - **Check out** assets before editing. The Amethyst fork accepts mixed selections that include assets you already own. If Git LFS reports a batch failure, the provider verifies ownership and updates confirmed acquisitions. Another user's lock still blocks checkout.
 - **Compare** a Blueprint with a revision from History. LFS-backed comparisons require access to the historical object.
 - **Release Unchanged Locks...** in the Revision Control menu checks your cached locks in the project repository after confirmation. Use **Refresh** first if a lock is missing. In the changelist window, **Revert Unchanged** limits the check to the selected files or changelist. Both actions verify LFS ownership and skip files with staged changes, working tree edits or unsaved packages. Neither action creates a commit or restores file contents.
@@ -110,7 +114,9 @@ Report reproducible problems in [Issues](https://github.com/MorningStar-Enterpri
 
 ## Development
 
-Public C++ declarations live in `Source/AmethystGitSourceControl/Public/`. Implementation files are grouped by responsibility under `Private/`. Automation tests live in `Private/Tests/`. Use the **Amethyst.Git** filter in Session Frontend → Automation on a disposable project with a configured Git remote.
+Public C++ declarations live in `Source/AmethystGitSourceControl/Public/`. Implementation files are grouped by responsibility under `Private/`. Automation tests live in `Private/Tests/`. Use the **Amethyst.Git** filter in Session Frontend → Automation on a disposable project initialized with Git. The local suite runs without a remote.
+
+To check asset moves after an engine upgrade, move a committed asset, a staged addition and an untracked asset together in the Content Browser. With automatic addition disabled, use `git ls-files -- Content/<destination>` to verify that only the first two destinations entered the index. Repeat with fresh assets and automatic addition enabled. Expect all three destinations unless an ignore rule applies.
 
 Use the repository's Unreal-style [clang-format configuration](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/blob/v1.0/.clang-format). Formatting was verified with clang-format 22.1.8. Run these PowerShell commands from the repository root. Replace `--dry-run --Werror` with `-i` to apply changes.
 
