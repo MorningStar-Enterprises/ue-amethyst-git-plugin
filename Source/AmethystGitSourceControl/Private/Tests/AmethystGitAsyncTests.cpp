@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:42:10-03:00
-//  Modification Date : 2026-12-29T03:35:07-03:00
+//  Modification Date : 2026-12-29T23:16:33-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -74,7 +74,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAmethystCopySelectionTest::RunTest(const FString& Parameters)
 {
 	const auto Worker = MakeShared<FPreparationTestWorker, ESPMode::ThreadSafe>();
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("CopyRoot"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CopyRoot"));
 	const FString Source = Root / TEXT("Content/Original.uasset");
 	const FString Target = Root / TEXT("Content/Nested/Moved.uasset");
 	const auto Check = [&](const FString& Destination, bool bValid)
@@ -113,7 +113,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAmethystRepositorySelectionTest::RunTest(const FString& Parameters)
 {
 	const auto Worker = MakeShared<FPreparationTestWorker, ESPMode::ThreadSafe>();
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("BoundaryRoot"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("BoundaryRoot"));
 	const FString Local = Root / TEXT("Content/A.uasset");
 	const FString Other = Root + TEXT("-Other/B.uasset");
 	const auto Reject = [&](TArray<FString> Files)

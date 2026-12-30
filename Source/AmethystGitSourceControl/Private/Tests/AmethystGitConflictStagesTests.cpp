@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T22:36:10-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-29T23:16:33-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -136,7 +136,7 @@ bool FAmethystConflictCacheTest::RunTest(const FString& Parameters)
 	using namespace AmethystGitSourceControlUtils;
 	FAmethystGitSourceControlProvider& Provider = FAmethystGitSourceControlModule::Get().GetProvider();
 	const FString Relative = TEXT("Content/Conflict_") + FGuid::NewGuid().ToString() + TEXT(".uasset");
-	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Relative);
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Relative);
 	TMap<FString, FAmethystGitSourceControlState> Input;
 	auto& State = Input.Add(File, FAmethystGitSourceControlState(File));
 	State.State.FileState = EFileState::Unmerged;
@@ -180,7 +180,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAmethystConflictRevisionsTest::RunTest(const FString& Parameters)
 {
 	const FString Relative = TEXT("Content/Example Asset.uasset");
-	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Relative);
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Relative);
 	FAmethystGitSourceControlState State(File);
 	State.State.FileState = EFileState::Unmerged;
 	State.PendingResolveInfo.BaseFile = Relative;

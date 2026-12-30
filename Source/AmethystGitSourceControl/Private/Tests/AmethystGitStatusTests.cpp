@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T22:58:33-03:00
-//  Modification Date : 2026-12-29T18:09:35-03:00
+//  Modification Date : 2026-12-29T23:16:33-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -276,7 +276,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAmethystExternalStatusTest::RunTest(const FString& Parameters)
 {
 	FAmethystGitSourceControlProvider Provider;
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir(), TEXT("Repository"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Repository"));
 	Provider.PathToRepositoryRoot = Root;
 	Provider.bGitRepositoryFound = true;
 	const TArray<FString> External{ TEXT("/Temp/"), TEXT("/Memory/Transient"), Root + TEXT("-Other/Content/"), Root / TEXT("../Engine/Asset.uasset") };
