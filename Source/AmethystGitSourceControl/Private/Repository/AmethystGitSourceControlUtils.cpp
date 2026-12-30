@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T18:08:53-03:00
+//  Modification Date : 2026-12-29T23:34:12-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -31,6 +31,10 @@
 #include "Process/AmethystGitProcess.h"
 #include "Repository/AmethystGitStatus.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/EngineVersionComparison.h"
+#if PLATFORM_WINDOWS && UE_VERSION_OLDER_THAN(5, 8, 0)
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #include "UI/AmethystGitMessageLog.h"
 #include "Operations/AmethystGitSourceControlCommand.h"
@@ -125,6 +129,23 @@ FAmethystGitLockedFilesCache& FAmethystGitLockedFilesCache::Get()
 namespace AmethystGitSourceControlUtils
 {
 /**
+ * @param[in] Path File or directory being checked for repository traversal.
+ * @return Whether the path is a symbolic link or a Windows reparse point.
+ */
+static bool IsRepositoryLink(const TCHAR* Path)
+{
+#if !UE_VERSION_OLDER_THAN(5, 8, 0)
+	return IFileManager::Get().IsSymlink(Path);
+#elif PLATFORM_WINDOWS
+	// The 5.7 Windows platform file does not override IPlatformFile::IsSymlink.
+	const DWORD Attributes = ::GetFileAttributesW(Path);
+	return Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+	return FPlatformFileManager::Get().GetPlatformFile().IsSymlink(Path) == ESymlinkResult::Symlink;
+#endif
+}
+
+/**
  * @param[in] Git Configured Git executable.
  * @param[in] Parent Previously validated worktree.
  * @param[in] Child Nested directory containing Git metadata.
@@ -142,7 +163,7 @@ static bool IsRegisteredSubmodule(const FString& Git, const FString& Parent, con
 		return false;
 	}
 	const FString Marker = Child / TEXT(".git");
-	if (IFileManager::Get().IsSymlink(*Marker))
+	if (IsRepositoryLink(*Marker))
 	{
 		return false;
 	}
@@ -194,14 +215,13 @@ static FString ResolveSelectionOwner(const FString& File, const FString& Git, co
 		Pending.Add(Directory);
 		Directory = FPaths::GetPath(Directory);
 	}
-	IFileManager& Manager = IFileManager::Get();
 	for (int32 Index = Pending.Num() - 1; Index >= 0; --Index)
 	{
 		const FString& Dir = Pending[Index];
 		if (!Owner.IsEmpty())
 		{
 			const FString Marker = Dir / TEXT(".git");
-			if (FPaths::GetCleanFilename(Dir).Equals(TEXT(".git"), ESearchCase::IgnoreCase) || Manager.IsSymlink(*Dir))
+			if (FPaths::GetCleanFilename(Dir).Equals(TEXT(".git"), ESearchCase::IgnoreCase) || IsRepositoryLink(*Dir))
 			{
 				Owner.Reset();
 			}
@@ -221,7 +241,7 @@ TSet<FString> GetRenameSources(const FString& Git, const FString& Root, const TA
 	TMap<FString, TArray<FString>> Groups;
 	for (const FString& File : Files)
 	{
-		if (!File.Contains(TEXT("\"")) && !IFileManager::Get().IsSymlink(*File))
+		if (!File.Contains(TEXT("\"")) && !IsRepositoryLink(*File))
 		{
 			const FString Owner = ResolveSelectionOwner(File, Git, Root, Owners);
 			if (!Owner.IsEmpty())
@@ -291,7 +311,7 @@ static FString ResolveFileOwner(FString& File, const FString& Git, const FString
 	{
 		Owner = ResolveSelectionOwner(File, Git, Root, Owners);
 	}
-	return !bStatusOnly && IFileManager::Get().IsSymlink(*File) ? FString() : Owner;
+	return !bStatusOnly && IsRepositoryLink(*File) ? FString() : Owner;
 }
 
 bool PrepareRepositoryFiles(

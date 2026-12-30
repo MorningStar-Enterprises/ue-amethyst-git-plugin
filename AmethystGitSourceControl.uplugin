@@ -2,7 +2,6 @@
 	"FileVersion": 3,
 	"Version": 100,
 	"VersionName": "1.0",
-	"EngineVersion": "5.9.0",
 	"FabURL": "",
 	"FriendlyName": "Amethyst Git Source Control",
 	"Description": "Git revision control for Unreal Editor with Git LFS locking, file history and Blueprint diffs.",

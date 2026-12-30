@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T12:46:53-03:00
+//  Modification Date : 2026-12-29T23:34:12-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include "Misc/EngineVersionComparison.h"
 #include "Async/Future.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Containers/Queue.h"
@@ -374,7 +375,14 @@ private:
 	TUniquePtr<FQueuedThreadPool> StagingPool;
 	TMap<FString, TSharedFuture<bool>> PendingStaging;
 	FDelegateHandle SavedHandle;
-	/** Sources eligible for the current AssetTools rename, captured before deletion. */
-	TSet<FString> RenameSources;
 	FDelegateHandle RenamedHandle;
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+	/** Map each observed destination to its eligible source until AssetTools finishes the batch. */
+	TMap<FSoftObjectPath, FSoftObjectPath> RenameSources;
+	FDelegateHandle RegistryRenameHandle;
+	uint64 RenameFrame = 0;
+#else
+	/** Source filenames selected before AssetTools removes staged additions. */
+	TSet<FString> RenameSources;
+#endif
 };
