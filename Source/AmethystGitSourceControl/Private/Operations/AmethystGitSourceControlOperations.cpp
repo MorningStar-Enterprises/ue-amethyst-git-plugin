@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T18:08:53-03:00
+//  Modification Date : 2026-12-30T00:02:23-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -27,6 +27,7 @@
  */
 
 #include "Operations/AmethystGitSourceControlOperations.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Lfs/AmethystGitLockedFilesCache.h"
 #include "Lfs/AmethystGitSubmittedLocks.h"
 #include "Lfs/AmethystGitVerifiedLocks.h"
@@ -1293,10 +1294,13 @@ bool FAmethystGitDownloadFileWorker::Execute(FAmethystGitSourceControlCommand& I
 	const FString Directory = Operation->GetTargetDirectory();
 	const auto Fail = [&](const FString& Reason)
 	{
-		if (Operation->ShouldLogErrors())
+#if !UE_VERSION_OLDER_THAN(5, 6, 0)
+		if (!Operation->ShouldLogErrors())
 		{
-			InCommand.ResultInfo.ErrorMessages.Add(Reason);
+			return false;
 		}
+#endif
+		InCommand.ResultInfo.ErrorMessages.Add(Reason);
 		return false;
 	};
 

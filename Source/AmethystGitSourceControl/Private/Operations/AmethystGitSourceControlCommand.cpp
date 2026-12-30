@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T18:08:53-03:00
+//  Modification Date : 2026-12-30T00:02:23-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -27,6 +27,7 @@
  */
 
 #include "Operations/AmethystGitSourceControlCommand.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Operations/IAmethystGitSourceControlWorker.h"
 
 #include "Modules/ModuleManager.h"
@@ -77,9 +78,12 @@ bool FAmethystGitSourceControlCommand::PrepareFiles(TArray<FString>& AbsoluteFil
 		}
 		// Validate both paths against the original project root before choosing a worktree.
 		AbsoluteFilePaths.Add(FPaths::ConvertRelativePathToFull(Destination));
-		// AssetTools asks to branch before saving. Validate boundaries now and check ignore rules together after saving.
+#if !UE_VERSION_OLDER_THAN(5, 6, 0)
+		// Only AcceptSource identifies a pre-save branch. UE 5.5 supplies no resolve intent,
+		// so its copies must reach the worker even when the destination is missing.
 		bDeferredBranch = Copy->CopyMethod == FCopy::ECopyMethod::Branch && Copy->ResolveMethod == FCopy::EResolveMethod::AcceptSource &&
 			!FPaths::FileExists(AbsoluteFilePaths.Last());
+#endif
 	}
 	FString Owner;
 	if (!AmethystGitSourceControlUtils::PrepareRepositoryFiles(
