@@ -7,7 +7,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-29T23:40:25-03:00
+#  Modification Date : 2026-12-30T00:13:06-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -21,7 +21,7 @@
 > Git revision control for Unreal Editor, with Git LFS locking, Blueprint history and separate staged and working changes.
 
 ![Plugin version](https://img.shields.io/badge/Plugin-1.0-A034F5)
-![Unreal Engine 5.7–5.9](https://img.shields.io/badge/Unreal_Engine-5.7%20to%205.9-202024)
+![Unreal Engine 5.5–5.9](https://img.shields.io/badge/Unreal_Engine-5.5%20to%205.9-202024)
 [![Amethyst 5.9 fork](https://img.shields.io/badge/Amethyst_fork-5.9-A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-edition)
 ![Git LFS](https://img.shields.io/badge/Git_LFS-3.8.1-545464)
 [![License](https://img.shields.io/badge/License-MIT-202024)](LICENSE.txt)
@@ -30,22 +30,48 @@
 
 ## Compatibility
 
-Amethyst Git Source Control targets **Unreal Engine 5.7, 5.8 and 5.9** and [**Amethyst 5.9**, MorningStar Enterprises’ fork of Unreal Engine](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). The plugin uses Unreal Editor’s source control interfaces and is excluded from game targets.
+Amethyst Git Source Control targets **Unreal Engine 5.5 through 5.9** and [**Amethyst 5.9**, MorningStar Enterprises’ fork of Unreal Engine](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). The plugin uses Unreal Editor’s source control interfaces and is excluded from game targets.
 
 | Editor | Installation | Validation |
 | --- | --- | --- |
-| Unreal Engine 5.7–5.9 (Epic) | Build from source for each editor version. | Development Editor on Windows x64. All 40 plugin tests passed on 5.7.4, 5.8.4 and 5.9.0. |
+| Unreal Engine 5.5–5.9 (Epic) | Build from source for each editor version. | Development Editor on Windows x64. All 40 plugin tests passed on 5.5.4, 5.6.1, 5.7.4, 5.8.4 and 5.9.0. |
 | Amethyst 5.9 (fork) | Build from source or use the matching Win64 release binaries. | Tested on the 5.9.0 fork with Development Editor, Windows x64, Git for Windows 2.55.0 and Git LFS 3.8.1. |
 
-The fork adds a friendly provider label and skips already-owned packages in mixed Content Browser checkout selections. These editor changes are maintained in the [engine fork](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). UE 5.6 and earlier are unsupported.
+The fork adds a friendly provider label and skips already-owned packages in mixed Content Browser checkout selections. These editor changes are maintained in the [engine fork](https://github.com/MorningStar-Enterprises/ue-amethyst-edition). UE 5.4 and earlier are unsupported.
 
-The source descriptor omits `EngineVersion` so the same checkout loads across supported versions. Build separate binaries for each editor. When preparing a version-specific distribution, set `EngineVersion` in the packaged descriptor to the matching minor release (for example, `5.7.0`). The original v1.0 archive predates support for 5.7 and 5.8.
+The source descriptor omits `EngineVersion` so the same checkout loads across supported versions. Build separate binaries for each editor. When preparing a version-specific distribution, set `EngineVersion` in the packaged descriptor to the matching minor release (for example, `5.7.0`). The original v1.0 archive predates support for UE 5.5 through 5.8.
+
+### Windows builds for UE 5.5 and 5.6
+
+Use a matching precompiled package or build with a compatible MSVC toolchain. We verified MSVC 14.44.35230 on Windows x64. Both editors crashed while registering the provider with MSVC 14.52.37032, even though compilation succeeded. UBT recommends 14.38.33130 for these editors. We have not validated that version.
+
+For a project build, select the installed toolchain folder with `-CompilerVersion=14.44.35207` on the UBT command line. Verify the selected compiler in the build log. The folder name can differ from the compiler version printed by UBT.
+
+**UE 5.5** ignored project-local XML in our installed editor build. For IDE builds, merge the following setting into the project's `Config/DefaultEngine.ini`. This file is usually shared with the team. Use the command-line option instead if only your machine needs this setting.
+
+```ini
+[/Script/WindowsTargetPlatform.WindowsTargetSettings]
+CompilerVersion=14.44.35207
+```
+
+**UE 5.6** reads the project's `Saved/UnrealBuildTool/BuildConfiguration.xml`. Merge the following setting into the existing XML if present. Removing the Saved directory also removes this local setting.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <WindowsPlatform>
+    <CompilerVersion>14.44.35207</CompilerVersion>
+  </WindowsPlatform>
+</Configuration>
+```
+
+On UE 5.5, copy operations follow the normal worker path because the editor does not supply a resolve method. Failed downloads always report an error. UE 5.6 and newer honor the caller's error reporting preference.
 
 ### GitHub distribution
 
 | Host | Bundled client | OS floor for the bundled client | Editor validation |
 | --- | --- | --- | --- |
-| Windows x64 | `git-lfs.exe` | Windows 10 or Windows Server 2016 | Unreal Engine 5.7–5.9 and Amethyst 5.9 (fork) |
+| Windows x64 | `git-lfs.exe` | Windows 10 or Windows Server 2016 | Unreal Engine 5.5–5.9 and Amethyst 5.9 (fork) |
 | Linux x64 | `git-lfs` | Linux kernel 3.2 | Pending |
 | macOS Intel | `git-lfs-mac-amd64` | macOS 13 Ventura | Pending |
 | macOS Apple Silicon | `git-lfs-mac-arm64` | macOS 13 Ventura | Pending |
@@ -87,7 +113,7 @@ Verify both patterns with `git check-attr lockable -- "*.uasset" "*.umap"`. Both
 
 ## Daily workflow
 
-When moving assets in the Content Browser, the provider preserves tracked files and staged additions. **Automatically Add New Files** controls whether untracked assets are added at their new paths. Git ignore rules still apply. On UE 5.7 and 5.8 the provider uses Asset Registry events and cached source control state. Refresh status before moving assets if you changed the index outside the editor.
+When moving assets in the Content Browser, the provider preserves tracked files and staged additions. **Automatically Add New Files** controls whether untracked assets are added at their new paths. Git ignore rules still apply. On UE 5.5 through 5.8 the provider uses Asset Registry events and cached source control state. Refresh status before moving assets if you changed the index outside the editor.
 
 - **Check out** assets before editing. The Amethyst fork accepts mixed selections that include assets you already own. If Git LFS reports a batch failure, the provider verifies ownership and updates confirmed acquisitions. Another user's lock still blocks checkout.
 - **Compare** a Blueprint with a revision from History. LFS-backed comparisons require access to the historical object.
@@ -124,6 +150,14 @@ Use the repository's Unreal-style [clang-format configuration](https://github.co
 $files = Get-ChildItem Source -Recurse -File -Include *.h,*.cpp
 clang-format --style=file --dry-run --Werror $files.FullName
 ```
+
+### Package a Win64 editor build
+
+Run the installed engine's `Engine/Build/BatchFiles/RunUAT.bat BuildPlugin -Plugin="<absolute path to AmethystGitSourceControl.uplugin>" -Package="<empty output directory>" -TargetPlatforms=Win64` from a clean source copy. Use a separate output directory outside the source tree for each engine. UAT clears that directory and creates a temporary host project, so the game's project-level compiler settings do not apply.
+
+For UE 5.6, set `$env:UnrealBuildTool_WindowsPlatform__CompilerVersion = '14.44.35207'` in a dedicated PowerShell session before running UAT. UE 5.5 requires a UBT configuration visible to the host project. On a dedicated build account, use the XML above in `%LOCALAPPDATA%/Unreal Engine/UnrealBuildTool/BuildConfiguration.xml`. This affects other builds under that account. Preserve existing settings and restore them after packaging.
+
+Verify the packaged descriptor, the editor BuildId in `Binaries/Win64/UnrealEditor.modules`, the licenses and the bundled `git-lfs.exe`. Extract the plugin to a fresh project's Plugins folder and run the automation suite. For unattended tests on 5.5 and 5.6, use `-NullRHI` and omit `-NoShaderCompile`.
 
 ## Credits and license
 
