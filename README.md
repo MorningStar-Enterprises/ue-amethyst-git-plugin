@@ -7,7 +7,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-31T07:10:55-03:00
+#  Modification Date : 2026-12-31T09:18:10-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -20,11 +20,11 @@
 
 # Amethyst Git Source Control
 
-[![Release](https://img.shields.io/github/v/release/MorningStar-Enterprises/ue-amethyst-git-plugin?color=A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/releases/latest)
+[![Release](https://img.shields.io/github/v/release/MorningStar-Enterprises/ue-amethyst-git-plugin?color=A034F5&label=Release)](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/releases/latest)
 ![Unreal Engine 5.0–5.9](https://img.shields.io/badge/Unreal_Engine-5.0%E2%80%935.9-202024)
-[![Amethyst fork 5.9](https://img.shields.io/badge/Amethyst_fork-5.9-A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-edition)
-[![Open issues](https://img.shields.io/github/issues/MorningStar-Enterprises/ue-amethyst-git-plugin?color=545464)](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/issues)
-[![Code license MIT](https://img.shields.io/badge/Code-MIT-202024)](LICENSE.txt)
+[![Amethyst Fork 5.9](https://img.shields.io/badge/Amethyst_Fork-5.9-A034F5)](https://github.com/MorningStar-Enterprises/ue-amethyst-edition)
+[![Open Issues](https://img.shields.io/github/issues/MorningStar-Enterprises/ue-amethyst-git-plugin?color=545464&label=Issues)](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/issues)
+[![License MIT](https://img.shields.io/badge/License-MIT-202024)](LICENSE.txt)
 
 [Documentation](https://morningstar-enterprises.github.io/ue-amethyst-git-plugin/) · [Features](#features) · [Install](#install) · [Configure](#configure) · [Daily workflow](#daily-workflow) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
