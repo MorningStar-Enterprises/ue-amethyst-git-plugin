@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T22:14:40-03:00
-//  Modification Date : 2026-12-28T20:57:55-03:00
+//  Modification Date : 2026-12-31T00:21:44-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -104,8 +104,7 @@ bool FAmethystEarlyCloseTest::RunTest(const FString& Parameters)
 {
 	FAmethystGitSourceControlProvider Provider;
 	bool bApplied = false;
-	Provider.Initialization = Async(
-		EAsyncExecution::Thread,
+	Provider.StartInitialization(
 		[&bApplied]() -> TUniqueFunction<void()>
 		{
 			return [&bApplied]()

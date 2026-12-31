@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-27T23:08:12-03:00
+//  Modification Date : 2026-12-31T06:51:57-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -38,7 +38,9 @@ public:
 	{
 	}
 
+#if ENGINE_MINOR_VERSION >= 1
 	virtual bool CanDelete() const override { return false; }
+#endif
 
 	bool operator==(const FAmethystGitSourceControlChangelist& InOther) const { return ChangelistName == InOther.ChangelistName; }
 

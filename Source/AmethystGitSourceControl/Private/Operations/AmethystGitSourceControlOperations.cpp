@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-30T00:02:23-03:00
+//  Modification Date : 2026-12-31T06:51:57-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -24,6 +24,11 @@
 /**
  * @file AmethystGitSourceControlOperations.cpp
  * @brief Implements checkout, submission, synchronization and other revision control operations.
+ */
+
+/**
+ * @file AmethystGitSourceControlOperations.cpp
+ * @brief Implements operations for status, staging, locking and conflict resolution.
  */
 
 #include "Operations/AmethystGitSourceControlOperations.h"
@@ -302,7 +307,12 @@ bool FAmethystGitCheckInWorker::Execute(FAmethystGitSourceControlCommand& InComm
 		}
 
 		// Only remote submissions need a list of pending files. Local commits still refresh the cache below.
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION == 0
+		// UE 5.0 has no keep-checked-out option on FCheckIn.
+		const bool bKeepCheckedOut = false;
+#else
 		const bool bKeepCheckedOut = bHasRemote && InCommand.bUsingGitLfsLocking && Operation->GetKeepCheckedOut();
+#endif
 		const FString OutputFormat = bKeepCheckedOut ? TEXT("--name-status") : TEXT("--name-only");
 		TArray<FString> DeletedFiles;
 		TArray<FString> CommittedFiles;
@@ -1331,7 +1341,11 @@ bool FAmethystGitDownloadFileWorker::Execute(FAmethystGitSourceControlCommand& I
 
 		if (Directory.IsEmpty())
 		{
+#if UE_VERSION_OLDER_THAN(5, 3, 0)
+			Operation->AddFileData(Request, MakeSharedBufferFromArray(MoveTemp(Bytes)));
+#else
 			Operation->__Internal_AddFileData(Request, MakeSharedBufferFromArray(MoveTemp(Bytes)));
+#endif
 			continue;
 		}
 

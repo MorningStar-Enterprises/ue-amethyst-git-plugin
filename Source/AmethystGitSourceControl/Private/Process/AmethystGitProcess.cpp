@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-27T04:24:44-03:00
-//  Modification Date : 2026-12-29T12:37:15-03:00
+//  Modification Date : 2026-12-30T04:46:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -22,6 +22,11 @@
 /**
  * @file AmethystGitProcess.cpp
  * @brief Runs Git commands and captures standard output separately from diagnostics.
+ */
+
+/**
+ * @file AmethystGitProcess.cpp
+ * @brief Runs Git processes and captures command results.
  */
 
 #include "Process/AmethystGitProcess.h"

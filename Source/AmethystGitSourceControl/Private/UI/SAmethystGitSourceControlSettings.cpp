@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-28T20:54:59-03:00
+//  Modification Date : 2026-12-31T06:51:57-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -53,6 +53,10 @@
 #include "AmethystGitSourceControlUtils.h"
 #include "Repository/AmethystGitRepository.h"
 
+
+// Windows headers can remap the Slate getter in older unity builds.
+#pragma push_macro("GetUserName")
+#undef GetUserName
 
 #define LOCTEXT_NAMESPACE "SAmethystGitSourceControlSettings"
 
@@ -140,8 +144,13 @@ void SAmethystGitSourceControlSettings::ConstructBasedOnEngineVersion()
 			ROW_RIGHT( 10.0f )
 			[
 				SNew(SFilePathPicker)
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION == 0
+				.BrowseButtonImage(FEditorStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
+				.BrowseButtonStyle(FEditorStyle::Get(), "HoverHintOnly")
+#else
 				.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
 				.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+#endif
 				.BrowseDirectory(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN))
 				.BrowseTitle(LOCTEXT("LfsBrowseTitle", "Select Git LFS executable"))
 				.FilePath(this, &Self::GetLfsBinaryPathString)
@@ -733,3 +742,4 @@ FText SAmethystGitSourceControlSettings::GetRemoteUrl() const
 }
 
 #undef LOCTEXT_NAMESPACE
+#pragma pop_macro("GetUserName")

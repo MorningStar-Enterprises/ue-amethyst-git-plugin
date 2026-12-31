@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T23:34:12-03:00
+//  Modification Date : 2026-12-31T06:51:57-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -24,6 +24,11 @@
 /**
  * @file AmethystGitSourceControlProvider.cpp
  * @brief Schedules revision control operations and publishes repository state to the editor.
+ */
+
+/**
+ * @file AmethystGitSourceControlProvider.cpp
+ * @brief Dispatches operations and reconciles saved assets with the index.
  */
 
 #include "AmethystGitSourceControlProvider.h"
@@ -142,7 +147,11 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 					const auto* State = StateCache.Find(File);
 					if (GetDefault<UEditorLoadingSavingSettings>()->bSCCAutoAddNewFiles || (State && (*State)->IsSourceControlled()))
 					{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION == 0
+						RenameSources.Add(Asset.ToSoftObjectPath(), FSoftObjectPath(OldPath));
+#else
 						RenameSources.Add(Asset.GetSoftObjectPath(), FSoftObjectPath(OldPath));
+#endif
 					}
 				}
 			});
@@ -178,7 +187,11 @@ void FAmethystGitSourceControlProvider::Init(bool bForceConnection)
 					return true;
 				}));
 #endif
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION == 0
+		RenamedHandle = FAssetToolsModule::GetModule().Get().OnAssetPostRename().AddLambda(
+#else
 		RenamedHandle = IAssetTools::Get().OnAssetPostRename().AddLambda(
+#endif
 			[this](const TArray<FAssetRenameData>& Renames)
 			{
 				if (!IsInGameThread() || !IsEnabled() || bClosing || IsEngineExitRequested())
@@ -286,6 +299,8 @@ void FAmethystGitSourceControlProvider::UpdateSettings()
 /** Scope native asset discovery to the active project without changing checkout semantics. */
 void FAmethystGitSourceControlProvider::RefreshReconcileProject()
 {
+	// UE 5.4 and earlier only expose a project directory, so keep native asset discovery.
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 	if (bClosing || !IsAvailable() || !UsesLocalReadOnlyState())
 	{
 		if (ReconcileProject.IsValid())
@@ -323,6 +338,7 @@ void FAmethystGitSourceControlProvider::RefreshReconcileProject()
 			{
 				return TArray<FSourceControlProjectInfo>{ *Project };
 			}));
+#endif
 }
 
 void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
@@ -459,9 +475,22 @@ void FAmethystGitSourceControlProvider::CheckRepositoryStatus()
 	}
 	else
 	{
-		// Only Tick may apply the result. Close joins the work and discards late results.
-		Initialization = Async(EAsyncExecution::ThreadPool, MoveTemp(InitFunc));
+		StartInitialization(MoveTemp(InitFunc));
 	}
+}
+
+void FAmethystGitSourceControlProvider::StartInitialization(TUniqueFunction<TUniqueFunction<void()>()> Discover)
+{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 4
+	Initialization = Async(
+		EAsyncExecution::ThreadPool,
+		[Init = MoveTemp(Discover)]() mutable -> TSharedPtr<TUniqueFunction<void()>, ESPMode::ThreadSafe>
+		{
+			return MakeShared<TUniqueFunction<void()>, ESPMode::ThreadSafe>(Init());
+		});
+#else
+	Initialization = Async(EAsyncExecution::ThreadPool, MoveTemp(Discover));
+#endif
 }
 
 void FAmethystGitSourceControlProvider::SetLastErrors(const TArray<FText>& InErrors)
@@ -1242,7 +1271,12 @@ void FAmethystGitSourceControlProvider::Tick()
 	ProcessPackageTasks();
 	if (Initialization.IsValid() && Initialization.IsReady())
 	{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 4
+		TUniqueFunction<void()> Complete = MoveTemp(*Initialization.Get());
+		Initialization.Reset();
+#else
 		TUniqueFunction<void()> Complete = Initialization.Consume();
+#endif
 		if (Complete && !IsEngineExitRequested())
 		{
 			Complete();

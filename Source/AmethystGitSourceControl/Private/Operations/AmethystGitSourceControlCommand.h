@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T02:51:48-03:00
+//  Modification Date : 2026-12-30T04:46:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -24,6 +24,11 @@
 /**
  * @file AmethystGitSourceControlCommand.h
  * @brief Carries an operation, cancellation state and results between worker and game threads.
+ */
+
+/**
+ * @file AmethystGitSourceControlCommand.h
+ * @brief Defines the lifetime and results of queued Git work.
  */
 
 #pragma once
@@ -53,25 +58,45 @@ struct FAmethystGitSourceControlResultInfo
 
 
 /**
- * Used to execute Git commands multi-threaded.
+ * Carries one editor operation from dispatch to completion.
+ *
+ * The command retains the operation and worker while Git runs. It snapshots
+ * repository settings at construction so background work can use them
+ * without consulting editor widgets.
  */
 class FAmethystGitSourceControlCommand : public IQueuedWork
 {
 public:
+	/**
+	 * Captures the active provider settings and initializes query tracking.
+	 *
+	 * @param[in] InOperation Revision control request supplied by Unreal Editor.
+	 * @param[in] InWorker Worker selected for this operation by the provider.
+	 * @param[in] InOperationCompleteDelegate Optional completion callback.
+	 */
 	FAmethystGitSourceControlCommand(
 		const TSharedRef<class ISourceControlOperation, ESPMode::ThreadSafe>& InOperation,
 		const TSharedRef<class IAmethystGitSourceControlWorker, ESPMode::ThreadSafe>& InWorker,
 		const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete());
 
 	/**
- * @param[in,out] AbsoluteFilePaths Selection to validate before executing the worker.
- * @return True when the command can run in a single approved worktree.
- */
+	 * Validates the selection and resolves the worktree used by the worker.
+	 *
+	 * @param[in,out] AbsoluteFilePaths Absolute source paths. A copy adds its
+	 *                destination before checking the repository boundary.
+	 * @return True for an accepted selection. Rejections add diagnostics to ResultInfo.
+	 *
+	 * @note On UE 5.6 and newer, an AcceptSource branch can arrive before
+	 *       the destination is saved. The command clears this validated pair
+	 *       so the post-rename callback can stage the saved asset.
+	 */
 	bool PrepareFiles(TArray<FString>& AbsoluteFilePaths);
 
 	/**
-	 * This is where the real thread work is done. All work that is done for
-	 * this queued object should be done from within the call to this function.
+	 * Executes the worker and publishes completion even when a query is canceled.
+	 *
+	 * @return True if execution succeeded and the request was not canceled.
+	 *         The completion flag alone does not indicate success.
 	 */
 	bool DoWork();
 

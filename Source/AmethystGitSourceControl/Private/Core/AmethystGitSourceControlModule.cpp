@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T03:33:46-03:00
+//  Modification Date : 2026-12-30T04:46:59-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -24,6 +24,11 @@
 /**
  * @file AmethystGitSourceControlModule.cpp
  * @brief Registers the source control provider and manages its editor lifetime.
+ */
+
+/**
+ * @file AmethystGitSourceControlModule.cpp
+ * @brief Registers source control workers and manages editor callbacks.
  */
 
 #include "AmethystGitSourceControlModule.h"

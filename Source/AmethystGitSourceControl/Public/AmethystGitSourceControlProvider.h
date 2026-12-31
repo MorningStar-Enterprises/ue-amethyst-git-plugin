@@ -8,7 +8,7 @@
 //  Author       : MorningStar Enterprises and contributors
 //
 //  Creation Date     : 2026-12-26T02:44:21-03:00
-//  Modification Date : 2026-12-29T23:34:12-03:00
+//  Modification Date : 2026-12-31T00:21:44-03:00
 //  Version           : 1.0.0
 //
 //  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -24,6 +24,11 @@
 /**
  * @file AmethystGitSourceControlProvider.h
  * @brief Schedules revision control operations and publishes repository state to the editor.
+ */
+
+/**
+ * @file AmethystGitSourceControlProvider.h
+ * @brief Declares the editor provider, its state cache and its command queue.
  */
 
 #pragma once
@@ -62,19 +67,59 @@ struct FGitVersion
 	FGitVersion() : Major(0), Minor(0), Patch(0), bIsFork(false), ForkMajor(0), ForkMinor(0), ForkPatch(0) {}
 };
 
+/**
+ * Connects Unreal Editor's revision control requests to Git operations.
+ *
+ * The provider owns the state cache and the queue of commands. The module
+ * registers workers by operation name before the editor selects a provider.
+ *
+ * @note Repository discovery can succeed before the first commit. A local
+ *       repository can be available without a reachable remote.
+ */
 class AMETHYSTGITSOURCECONTROL_API FAmethystGitSourceControlProvider final : public ISourceControlProvider
 {
 public:
-	/* ISourceControlProvider implementation */
+	/**
+	 * Discovers Git and installs the editor callbacks used for saves and moves.
+	 *
+	 * @param[in] bForceConnection Kept for the editor interface. The provider
+	 *            does not force a synchronous connection on repeated calls.
+	 */
 	virtual void Init(bool bForceConnection = true) override;
+
+	/**
+	 * Removes editor delegates and drains outstanding work during shutdown.
+	 * Repeated calls return immediately once closing has started.
+	 */
 	virtual void Close() override;
 	virtual FText GetStatusText() const override;
 	virtual bool IsEnabled() const override;
+
+	/**
+	 * Reports whether repository discovery succeeded.
+	 *
+	 * @return True when the provider found a Git worktree. This check does
+	 *         not connect to a remote or validate LFS credentials.
+	 */
 	virtual bool IsAvailable() const override;
 	virtual const FName& GetName(void) const override;
 	virtual bool QueryStateBranchConfig(const FString& ConfigSrc, const FString& ConfigDest) override;
 	virtual void RegisterStateBranches(const TArray<FString>& BranchNames, const FString& ContentRootIn) override;
 	virtual int32 GetStateBranchIndex(const FString& BranchName) const override;
+
+	/**
+	 * Appends one cached state per requested file in selection order.
+	 *
+	 * @param[in] InFiles Paths accepted by the editor's filename helpers.
+	 * @param[out] OutState Receives shared state references after existing entries.
+	 * @param[in] InStateCacheUsage ForceUpdate requests status for files that
+	 *            are not covered by the one-shot refresh suppression cache.
+	 * @return Failed when the provider is disabled, otherwise Succeeded after
+	 *         appending the states.
+	 *
+	 * @note Success describes the lookup. A failed refresh can leave earlier
+	 *       data in the cache.
+	 */
 	virtual ECommandResult::Type GetState(
 		const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage) override;
 #if ENGINE_MAJOR_VERSION >= 5
@@ -95,6 +140,17 @@ public:
 	virtual bool CanCancelOperation(const FSourceControlOperationRef& InOperation) const override;
 	virtual void CancelOperation(const FSourceControlOperationRef& InOperation) override;
 #else
+	/**
+	 * Dispatches an editor operation with a snapshot of the selected paths.
+	 *
+	 * @param[in] InOperation Operation whose name selects the registered worker.
+	 * @param[in] InChangelist Optional staging or working tree selection.
+	 * @param[in] InFiles Selected paths. Empty selections depend on the operation.
+	 * @param[in] InConcurrency Whether the caller waits for completion.
+	 * @param[in] InOperationCompleteDelegate Optional recipient of the final result.
+	 * @return The completed result for synchronous work or the dispatch result
+	 *         for asynchronous work. Rejected requests can fail immediately.
+	 */
 	virtual ECommandResult::Type Execute(
 		const FSourceControlOperationRef& InOperation,
 		FSourceControlChangelistPtr InChangelist,
@@ -358,12 +414,23 @@ private:
 
 	void ProcessPackageTasks();
 	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> PackageTasks;
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 4
+	// Before UE 5.4, TFuture::Get copies its result. Share the handle, never the captured file states.
+	TFuture<TSharedPtr<TUniqueFunction<void()>, ESPMode::ThreadSafe>> Initialization;
+#else
 	TFuture<TUniqueFunction<void()>> Initialization;
+#endif
+	/** Queue repository discovery. Only Tick may apply the returned operation on the game thread.
+	 * @param Discover Background task that returns the completion callback.
+	 */
+	void StartInitialization(TUniqueFunction<TUniqueFunction<void()>()> Discover);
 	TAtomic<bool> bClosing{ false };
 	double NextFetchTime = 0.0;
 	FDelegateHandle PreExitHandle;
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 	/** Expires when another integration replaces our single-cast project delegate. */
 	TWeakPtr<struct FSourceControlProjectInfo> ReconcileProject;
+#endif
 	/** Match the native project filter to the active provider and LFS locking settings. */
 	void RefreshReconcileProject();
 	/** Only valid during the synchronous Blueprint merge and its immediate save. */
