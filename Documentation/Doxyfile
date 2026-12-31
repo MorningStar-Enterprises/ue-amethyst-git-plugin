@@ -1,0 +1,55 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : Doxyfile
+#  Scope        : Amethyst Git Source Control
+#  Description  : Generate the user manual and searchable Unreal C++ reference.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T04:57:09-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+PROJECT_NAME           = "Amethyst Git Source Control"
+PROJECT_NUMBER         = 1.0.0
+PROJECT_BRIEF          = "MorningStar Enterprises"
+OUTPUT_DIRECTORY       = Documentation/Generated
+INPUT                  = Documentation/Cover.md Documentation/Overview.md Documentation/Usage.md Documentation/Specifications.md Documentation/Implementation.md Source/AmethystGitSourceControl
+USE_MDFILE_AS_MAINPAGE = Documentation/Cover.md
+FILE_PATTERNS          = *.md *.h *.cpp
+RECURSIVE              = YES
+STRIP_FROM_PATH        = .
+CASE_SENSE_NAMES       = NO
+IMAGE_PATH             = Documentation/Art/Images
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+JAVADOC_AUTOBRIEF      = YES
+MARKDOWN_SUPPORT       = YES
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = "AMETHYSTGITSOURCECONTROL_API=" "ENGINE_MAJOR_VERSION=5" "ENGINE_MINOR_VERSION=9" \
+                         "WITH_EDITOR=1" "SOURCE_CONTROL_WITH_SLATE=1" "WITH_DEV_AUTOMATION_TESTS=1" \
+                         "UE_VERSION_OLDER_THAN(...)=0" "PLATFORM_WINDOWS=1" "AMETHYST_GIT_BUNDLED_LFS=1" \
+                         "FORCEINLINE=inline" "SLATE_BEGIN_ARGS(...)=struct FArguments" "SLATE_END_ARGS(...)=;" \
+                         "FSourceControlStateRef=TSharedRef<ISourceControlState, ESPMode::ThreadSafe>"
+QUIET                  = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+GENERATE_HTML          = YES
+GENERATE_TREEVIEW      = YES
+SOURCE_BROWSER         = YES
+GENERATE_LATEX         = NO
+SEARCHENGINE           = YES
+HTML_COLORSTYLE        = LIGHT
+PROJECT_LOGO           = Documentation/Art/amethyst.svg
+HTML_EXTRA_STYLESHEET  = Documentation/Theme/DoxygenAwesome/doxygen-awesome.css Documentation/Theme/doxystar-enterprises.css
+HTML_EXTRA_FILES       = Documentation/Art/morningstar-enterprises.svg Documentation/Theme/DoxygenAwesome/LICENSE Documentation/Theme/REM/OFL.txt \
+                         Documentation/Theme/REM/REM-VariableFont_wght.ttf Documentation/Theme/REM/REM-Italic-VariableFont_wght.ttf
+HAVE_DOT               = NO

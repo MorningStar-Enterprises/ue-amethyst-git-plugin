@@ -1,0 +1,48 @@
+<!--
+# ============================================================================================================================================================-
+#  File         : workflow.svg
+#  Scope        : Amethyst Git Source Control
+#  Description  : From an edit to a shared revision
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# ============================================================================================================================================================-
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="228" viewBox="0 0 960 228" role="img" aria-labelledby="name">
+<title id="name">From an edit to a shared revision</title>
+<rect width="960" height="228" rx="14" fill="#141418"/>
+<g fill="#f5f5ff" font-family="REM, sans-serif">
+<text x="28" y="44" font-size="23" font-weight="700">From an edit to a shared revision</text>
+<g transform="translate(28,70)">
+ <rect width="204" height="92" rx="8" fill="#29292f"/>
+ <path d="M12 0h180" stroke="#a034f5" stroke-width="4"/>
+ <text x="16" y="37" font-size="19" font-weight="700">Working tree</text>
+ <text x="16" y="67" font-size="16" fill="#d6cde0">Save an asset</text>
+</g><path transform="translate(240,116)" d="M0 -6 10 0 0 6" stroke="#ce92ff" stroke-width="3" fill="none"/>
+<g transform="translate(260,70)">
+ <rect width="204" height="92" rx="8" fill="#29292f"/>
+ <path d="M12 0h180" stroke="#a034f5" stroke-width="4"/>
+ <text x="16" y="37" font-size="19" font-weight="700">Index</text>
+ <text x="16" y="67" font-size="16" fill="#d6cde0">Stage the file</text>
+</g><path transform="translate(472,116)" d="M0 -6 10 0 0 6" stroke="#ce92ff" stroke-width="3" fill="none"/>
+<g transform="translate(492,70)">
+ <rect width="204" height="92" rx="8" fill="#29292f"/>
+ <path d="M12 0h180" stroke="#a034f5" stroke-width="4"/>
+ <text x="16" y="37" font-size="19" font-weight="700">Local history</text>
+ <text x="16" y="67" font-size="16" fill="#d6cde0">Commit</text>
+</g><path transform="translate(704,116)" d="M0 -6 10 0 0 6" stroke="#ce92ff" stroke-width="3" fill="none"/>
+<g transform="translate(724,70)">
+ <rect width="204" height="92" rx="8" fill="#29292f"/>
+ <path d="M12 0h180" stroke="#a034f5" stroke-width="4"/>
+ <text x="16" y="37" font-size="19" font-weight="700">Remote</text>
+ <text x="16" y="67" font-size="16" fill="#d6cde0">Push if configured</text>
+</g>
+<text x="28" y="203" font-size="17" fill="#d6cde0">Review the index before submitting. A local commit works offline.</text></g></svg>

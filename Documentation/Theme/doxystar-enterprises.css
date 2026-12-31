@@ -1,0 +1,287 @@
+/*
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : doxystar-enterprises.css
+#  Scope        : Amethyst Git Source Control
+#  Description  : MorningStar Enterprises colors, typography and layout for the programming reference.
+#
+#  Author       : Gabriel Victor (msci.stein.global)
+#
+#  Creation Date     : 2026-12-15T01:09:25-03:00
+#  Modification Date : 2026-12-30T05:00:14-03:00
+#  Version           : 1.0.8
+#
+#  Notes : None.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. All Rights Reserved.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+*/
+
+@font-face {
+    font-family: REM;
+    src: url("REM-VariableFont_wght.ttf") format("truetype");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: REM;
+    src: url("REM-Italic-VariableFont_wght.ttf") format("truetype");
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+/* Keep the same palette under both operating system color preferences. */
+:root:root {
+    color-scheme: dark;
+    --night: #0a0a0c;
+    --mirage: #202024;
+    --magnolia: #f5f5ff;
+    --jasmine: #a034f5;
+    --tint: color-mix(in srgb, var(--jasmine) 52%, var(--magnolia));
+    --muted: color-mix(in srgb, var(--magnolia) 70%, var(--mirage));
+    --font-family: REM, system-ui, sans-serif;
+    --page-font-size: 1rem;
+    --navigation-font-size: .875rem;
+    --toc-font-size: var(--navigation-font-size);
+    --code-font-size: var(--navigation-font-size);
+    --title-font-size: 1.25rem;
+    --memtitle-font-size: 1.125rem;
+    --content-line-height: 1.6rem;
+    --primary-color: var(--tint);
+    --primary-dark-color: var(--magnolia);
+    --primary-light-color: var(--tint);
+    --on-primary-color: var(--night);
+    --page-background-color: var(--night);
+    --page-foreground-color: var(--magnolia);
+    --page-secondary-foreground-color: var(--muted);
+    --separator-color: color-mix(in srgb, var(--magnolia) 16%, var(--mirage));
+    --side-nav-background: var(--mirage);
+    --header-background: var(--night);
+    --menu-selected-background: var(--night);
+    --searchbar-background: var(--mirage);
+    --searchbar-border-radius: 3px;
+    --border-radius-small: 2px;
+    --border-radius-medium: 3px;
+    --border-radius-large: 4px;
+    --odd-color: rgb(245 245 255 / 4%);
+    --tablehead-background: var(--mirage);
+    --blockquote-background: var(--mirage);
+    --blockquote-foreground: var(--muted);
+    --code-background: var(--mirage);
+    --section-code-background: var(--mirage);
+    --section-code-border: var(--separator-color);
+    --fragment-background: var(--mirage);
+    --fragment-foreground: var(--magnolia);
+    --fragment-keyword: var(--tint);
+    --fragment-keywordtype: var(--tint);
+    --fragment-keywordflow: var(--magnolia);
+    --fragment-token: var(--magnolia);
+    --fragment-comment: var(--muted);
+    --fragment-link: var(--tint);
+    --fragment-preprocessor: var(--tint);
+    --fragment-linenumber-color: var(--muted);
+    --fragment-linenumber-background: var(--night);
+    --fragment-linenumber-border: var(--separator-color);
+    --note-color: var(--mirage);
+    --note-color-dark: var(--jasmine);
+    --note-color-darker: var(--magnolia);
+}
+
+#titlearea {
+    border-left: 7px solid var(--jasmine);
+}
+
+#projectlogo img {
+    width: 46px;
+    height: 46px;
+    margin-right: 14px;
+}
+
+#projectname {
+    font-weight: 750;
+    letter-spacing: -.025em;
+}
+
+#projectnumber {
+    margin-left: .6em;
+    letter-spacing: normal;
+}
+
+#projectnumber, #projectbrief {
+    font-size: var(--navigation-font-size);
+    color: var(--muted);
+    font-weight: 400;
+}
+
+div.header .title {
+    border-left: 6px solid var(--jasmine);
+    font-weight: 750;
+    font-size: 1.75rem;
+    line-height: 1.2;
+}
+
+.contents h1 { font-size: 1.5rem; }
+.contents h3 { font-size: var(--memtitle-font-size); }
+
+.contents h2:not(.memtitle) {
+    font-size: var(--title-font-size);
+    font-weight: 700;
+}
+
+#nav-tree .selected {
+    box-shadow: inset 4px 0 var(--jasmine);
+}
+
+a:focus-visible {
+    outline: 2px solid var(--tint);
+    outline-offset: 2px;
+}
+
+/* Match the embedded SVG document's default color scheme so browsers
+   preserve its transparent corners against the dark page. */
+.contents .image object[type="image/svg+xml"] {
+    color-scheme: light;
+}
+
+/* Keep the manual illustrations readable on narrow viewports. */
+.contents .image object,
+.contents .image img {
+    max-width: 100%;
+    height: auto;
+}
+
+.contents .textblock:has(#md__documentation_2_overview) > h1:first-of-type {
+    display: none;
+}
+
+.contents .textblock:has(#md__documentation_2_overview) > p:nth-of-type(2) {
+    font-size: 1.15rem;
+    max-width: 64ch;
+    line-height: 1.6;
+}
+
+/* Only the manual cover fills the reading pane. Keep Doxygen navigation intact. */
+#doc-content:has(.amethyst-cover) {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+}
+
+#doc-content:has(.amethyst-cover) > div:has(> .contents),
+#doc-content:has(.amethyst-cover) .contents,
+#doc-content:has(.amethyst-cover) .textblock {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0;
+    padding: 0;
+    max-width: none;
+}
+
+#doc-content:has(.amethyst-cover) .header,
+.contents .textblock:has(.amethyst-cover) > p {
+    display: none;
+}
+
+.amethyst-cover {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5rem;
+    position: relative;
+    isolation: isolate;
+    padding: clamp(2rem, 6cqi, 6rem);
+    background: var(--night);
+    color: var(--magnolia);
+}
+
+.amethyst-cover::before,
+.amethyst-cover::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 59%;
+}
+
+.amethyst-cover::before {
+    clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%);
+    background: linear-gradient(151deg, #c484ff, var(--jasmine) 42%, #5512a2 100%);
+}
+
+.amethyst-cover::after {
+    left: 65%;
+    background: url("amethyst.svg") center / min(72%, 48vh) auto no-repeat;
+    filter: drop-shadow(0 1.1rem 1.6rem #23074066);
+}
+
+.cover-brand {
+    width: clamp(10rem, 22cqi, 20rem);
+    aspect-ratio: 2068 / 600;
+    background: url("morningstar-enterprises.svg") left center / contain no-repeat;
+}
+
+.cover-label {
+    color: var(--tint);
+    font-size: clamp(.72rem, 1.32cqi, 1rem);
+    font-weight: 600;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+}
+
+.contents .amethyst-cover .cover-title {
+    margin: .35em 0 .6em;
+    color: inherit;
+    font-size: min(7.2cqi, 7.2rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -.045em;
+    text-transform: uppercase;
+}
+
+.amethyst-cover .cover-title span {
+    display: block;
+    font-size: .56em;
+    letter-spacing: -.025em;
+    margin-top: .15em;
+}
+
+.contents .cover-links {
+    display: flex;
+    gap: .7em 1.5em;
+    flex-wrap: wrap;
+    margin: 0;
+}
+
+.contents .cover-links a.el {
+    font-size: clamp(.82rem, 1.65cqi, 1.1rem);
+    color: var(--magnolia);
+    text-decoration: underline;
+    text-decoration-color: var(--jasmine);
+    text-underline-offset: .4em;
+    text-decoration-thickness: 2px;
+}
+
+.contents .cover-links a:hover { color: var(--tint); }
+
+@container (max-width: 44rem) {
+    .amethyst-cover { gap: 16.5rem; padding: 7cqi; }
+    .amethyst-cover::before, .amethyst-cover::after {
+        inset: 6.2rem 0 auto;
+        height: 13.5rem;
+    }
+    .amethyst-cover::before {
+        clip-path: polygon(0 17%, 100% 0, 100% 83%, 0 100%);
+    }
+    .amethyst-cover::after { background-size: auto 70%; }
+    .contents .amethyst-cover .cover-title { font-size: 11.7cqi; }
+    .cover-brand { width: 8.5rem; }
+}
+
+@media (max-width: 600px) {
+    #projectname { font-size: 1rem; }
+    #projectlogo img { width: 34px; height: 34px; margin-right: 6px; }
+    div.header .title { font-size: 1.5rem; }
+}

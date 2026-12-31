@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+# ============================================================================================================================================
+#  File         : amethyst.svg
+#  Scope        : Amethyst Git Source Control
+#  Description  : Octagonal plugin mark and master for raster exports.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T06:00:41-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. All rights reserved.
+# ============================================================================================================================================
+-->
+
+<svg
+   viewBox="0 0 256 256"
+   width="256"
+   height="256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg14"
+   sodipodi:docname="amethyst.svg"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <sodipodi:namedview
+     id="namedview14"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="true"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="2.2290436"
+     inkscape:cx="133.91394"
+     inkscape:cy="128.53046"
+     inkscape:window-width="1920"
+     inkscape:window-height="1009"
+     inkscape:window-x="-8"
+     inkscape:window-y="-8"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg14" />
+  <title
+     id="title">Amethyst Git Source Control</title>
+  <defs
+     id="defs3">
+    <linearGradient
+       id="linearGradient4"
+       inkscape:collect="always">
+      <stop
+         style="stop-color:#26006e;stop-opacity:1;"
+         offset="0"
+         id="stop20" />
+      <stop
+         style="stop-color:#27144b;stop-opacity:1;"
+         offset="1"
+         id="stop21" />
+    </linearGradient>
+    <linearGradient
+       id="cut"
+       x2=".8"
+       y2="1">
+      <stop
+         stop-color="#d49aff"
+         id="stop1" />
+      <stop
+         offset=".48"
+         stop-color="#a034f5"
+         id="stop2" />
+      <stop
+         offset="1"
+         stop-color="#5224ad"
+         id="stop3" />
+    </linearGradient>
+    <linearGradient
+       id="inner-nw"
+       x1="0"
+       y1="1"
+       x2="1"
+       y2="0">
+      <stop
+         stop-color="#9028ea"
+         id="stop4" />
+      <stop
+         offset="1"
+         stop-color="#d084ff"
+         id="stop5" />
+    </linearGradient>
+    <linearGradient
+       id="inner-n"
+       x1="0"
+       y1="0"
+       x2="1"
+       y2=".35">
+      <stop
+         stop-color="#f5d7ff"
+         id="stop6" />
+      <stop
+         offset="1"
+         stop-color="#bd61ff"
+         id="stop7" />
+    </linearGradient>
+    <linearGradient
+       id="inner-ne"
+       x1="0"
+       y1="0"
+       x2="1"
+       y2="1">
+      <stop
+         stop-color="#da91ff"
+         id="stop8" />
+      <stop
+         offset="1"
+         stop-color="#8f2be2"
+         id="stop9" />
+    </linearGradient>
+    <linearGradient
+       id="inner-e"
+       x1="0"
+       y1="0"
+       x2=".15"
+       y2="1">
+      <stop
+         stop-color="#b151ff"
+         id="stop10" />
+      <stop
+         offset="1"
+         stop-color="#7222c6"
+         id="stop11" />
+    </linearGradient>
+    <linearGradient
+       id="inner-se"
+       x1="0.8"
+       y1="0.8"
+       x2=".2"
+       y2=".2">
+      <stop
+         stop-color="#702dcb"
+         id="stop12" />
+      <stop
+         offset="1"
+         stop-color="#9146eb"
+         id="stop13" />
+    </linearGradient>
+    <linearGradient
+       id="inner-s"
+       x1="0"
+       y1="1"
+       x2="0"
+       y2="0">
+      <stop
+         stop-color="#502092"
+         id="stop14" />
+      <stop
+         offset="1"
+         stop-color="#6b2cbd"
+         id="stop15" />
+    </linearGradient>
+    <linearGradient
+       id="inner-w"
+       x1="1"
+       y1="0"
+       x2=".8"
+       y2="1">
+      <stop
+         stop-color="#af4bff"
+         id="stop16" />
+      <stop
+         offset="1"
+         stop-color="#7924d3"
+         id="stop17"
+         style="stop-color:#8434dc;stop-opacity:1;" />
+    </linearGradient>
+    <linearGradient
+       id="inner-sw"
+       x1="0"
+       y1="1"
+       x2="1"
+       y2="0">
+      <stop
+         stop-color="#682dc1"
+         id="stop18" />
+      <stop
+         offset="1"
+         stop-color="#893de1"
+         id="stop19" />
+    </linearGradient>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient21"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065"
+       gradientUnits="userSpaceOnUse" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient22"
+       gradientUnits="userSpaceOnUse"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient23"
+       gradientUnits="userSpaceOnUse"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient24"
+       gradientUnits="userSpaceOnUse"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient25"
+       gradientUnits="userSpaceOnUse"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient26"
+       gradientUnits="userSpaceOnUse"
+       x1="122.8815"
+       y1="169.68695"
+       x2="133.11853"
+       y2="86.313065" />
+    <linearGradient
+       id="ink"
+       xlink:href="#linearGradient4"
+       gradientUnits="userSpaceOnUse"
+       x1="122"
+       y1="177"
+       x2="134"
+       y2="79" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient5"
+       gradientUnits="userSpaceOnUse"
+       x1="122"
+       y1="177"
+       x2="134"
+       y2="79" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient6"
+       gradientUnits="userSpaceOnUse"
+       x1="122"
+       y1="177"
+       x2="134"
+       y2="79" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient7"
+       gradientUnits="userSpaceOnUse"
+       x1="122"
+       y1="177"
+       x2="134"
+       y2="79" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient4"
+       id="linearGradient8"
+       gradientUnits="userSpaceOnUse"
+       x1="122"
+       y1="177"
+       x2="134"
+       y2="79" />
+  </defs>
+  <g
+     id="gem"
+     transform="rotate(22.5 128 128)">
+    <path
+       id="octagon"
+       fill="url(#cut)"
+       d="M128 4 215.68124 40.31876 252 128 215.68124 215.68124 128 252 40.31876 215.68124 4 128 40.31876 40.31876Z" />
+    <g
+       id="facets">
+      <path
+         id="facet-1"
+         fill="#ce81ff"
+         d="M128 4 215.68124 40.31876 194.46804 61.53196 128 34Z" />
+      <path
+         id="facet-2"
+         fill="#9133df"
+         d="M215.68124 40.31876 252 128 222 128 194.46804 61.53196Z" />
+      <path
+         id="facet-3"
+         fill="#5f23bc"
+         d="M252 128 215.68124 215.68124 194.46804 194.46804 222 128Z" />
+      <path
+         id="facet-4"
+         fill="#391775"
+         d="M215.68124 215.68124 128 252 128 222 194.46804 194.46804Z" />
+      <path
+         id="facet-5"
+         fill="#5224ad"
+         d="M128 252 40.31876 215.68124 61.53196 194.46804 128 222Z" />
+      <path
+         id="facet-6"
+         fill="#7725d6"
+         d="M40.31876 215.68124 4 128 34 128 61.53196 194.46804Z" />
+      <path
+         id="facet-7"
+         fill="#bc5aff"
+         d="M4 128 40.31876 40.31876 61.53196 61.53196 34 128Z" />
+      <path
+         id="facet-8"
+         fill="#efceff"
+         d="M40.31876 40.31876 128 4 128 34 61.53196 61.53196Z" />
+    </g>
+  </g>
+  <metadata
+     id="metadata14">
+    <rdf:RDF>
+      <cc:Work
+         rdf:about="">
+        <dc:title>Amethyst Git Source Control</dc:title>
+      </cc:Work>
+    </rdf:RDF>
+  </metadata>
+  <path
+     style="fill:url(#inner-nw);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="M 84.577662,110.01388 110.01388,84.577661 92.027756,41.155321 41.155324,92.027757 84.577662,110.01388"
+     id="path3"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-n);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 110.01388,84.577663 35.97224,-10e-7 17.98612,-43.422341 -71.944482,3e-6 17.986122,43.422339"
+     id="path4"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-ne);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="M 145.98612,84.577663 171.42234,110.01388 214.84468,92.027756 163.97224,41.155324 145.98612,84.577663"
+     id="path5"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-e);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 171.42234,110.01388 0,35.97224 43.42234,17.98612 0,-71.944481 -43.42234,17.986121"
+     id="path6"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-se);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 171.42234,145.98612 -25.43622,25.43622 17.98612,43.42234 50.87244,-50.87244 -43.42234,-17.98612"
+     id="path7"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-s);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 145.98612,171.42234 -35.97224,0 -17.986124,43.42234 71.944484,0 -17.98612,-43.42234"
+     id="path8"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-w);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 84.577663,145.98612 -10e-7,-35.97224 -43.422341,-17.986124 2e-6,71.944484 43.42234,-17.98612"
+     id="path9"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-sw);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 110.01388,171.42234 -25.436219,-25.43622 -43.42234,17.98612 50.872435,50.87244 17.986124,-43.42234"
+     id="path10"
+     inkscape:transform-center-x="52.415398"
+     inkscape:transform-center-y="-52.4154" />
+  <path
+     style="fill:url(#inner-sw);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal"
+     d="m 110.01388,171.42234 -25.436219,-25.43622 -43.42234,17.98612 50.872435,50.87244 17.986124,-43.42234"
+     id="path2"
+     inkscape:transform-center-x="52.415399"
+     inkscape:transform-center-y="52.415399" />
+  <g
+     id="git-branches"
+     transform="matrix(1.015873,0,0,1.015873,-2.031744,-2.031744)"
+     style="stroke-width:11.8125;stroke-dasharray:none">
+    <path
+       fill="none"
+       d="m 119.515,170.515 -34.03,-34.03 m 0,-16.97 34.03,-34.03 m 16.97,0 34.03,34.03 m 0,16.97 -34.03,34.03"
+       stroke="url(#ink)"
+       stroke-width="10.6615"
+       stroke-linecap="butt"
+       id="path1"
+       style="stroke:url(#linearGradient5);stroke-width:11.8125;stroke-dasharray:none" />
+    <circle
+       cx="128"
+       cy="179"
+       r="12"
+       fill="none"
+       stroke="url(#ink)"
+       stroke-width="9.69231"
+       id="circle1"
+       style="stroke:url(#linearGradient6);stroke-width:11.8125;stroke-dasharray:none" />
+    <circle
+       cx="77"
+       cy="128"
+       r="12"
+       fill="none"
+       stroke="url(#ink)"
+       stroke-width="9.69231"
+       id="circle2"
+       style="stroke:url(#linearGradient7);stroke-width:11.8125;stroke-dasharray:none" />
+    <circle
+       cx="128"
+       cy="77"
+       r="12"
+       fill="none"
+       stroke="url(#ink)"
+       stroke-width="9.69231"
+       id="circle3"
+       style="stroke:url(#linearGradient8);stroke-width:11.8125;stroke-dasharray:none" />
+    <circle
+       cx="179"
+       cy="128"
+       r="12"
+       fill="none"
+       stroke="url(#ink)"
+       stroke-width="9.69231"
+       id="circle4"
+       style="stroke:url(#ink);stroke-width:11.8125;stroke-dasharray:none" />
+  </g>
+</svg>
