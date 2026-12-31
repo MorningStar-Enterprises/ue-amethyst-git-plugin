@@ -1,12 +1,12 @@
 # -------------------------------------------------------------------------------------------------------------------------------------------------------------
 #  File         : documentation.yml
 #  Scope        : Amethyst Git Source Control
-#  Description  : Build the documentation as a downloadable review artifact.
+#  Description  : Validate the Doxygen reference and publish dev builds to GitHub Pages.
 #
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-30T04:42:05-03:00
+#  Modification Date : 2026-12-31T07:10:55-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -46,8 +46,32 @@ jobs:
           test -s Documentation/Generated/html/class_f_amethyst_git_source_control_provider.html
           test -s Documentation/Generated/html/workflow.svg
           test -s Documentation/Generated/html/locking.svg
+          test -s Documentation/Generated/html/settings.png
+          test -s Documentation/Generated/html/settings-external.png
       - uses: actions/upload-artifact@v4
         with:
           name: amethyst-reference
           path: Documentation/Generated/html
           if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
+        with:
+          path: Documentation/Generated/html
+  deploy:
+    needs: reference
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the reference
+        id: deployment
+        uses: actions/deploy-pages@v4

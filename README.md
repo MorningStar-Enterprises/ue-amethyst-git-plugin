@@ -7,7 +7,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-31T07:04:14-03:00
+#  Modification Date : 2026-12-31T07:10:55-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -26,7 +26,7 @@
 [![Open issues](https://img.shields.io/github/issues/MorningStar-Enterprises/ue-amethyst-git-plugin?color=545464)](https://github.com/MorningStar-Enterprises/ue-amethyst-git-plugin/issues)
 [![Code license MIT](https://img.shields.io/badge/Code-MIT-202024)](LICENSE.txt)
 
-[Features](#features) · [Install](#install) · [Configure](#configure) · [Daily workflow](#daily-workflow) · [Troubleshooting](#troubleshooting) · [Development](#development)
+[Documentation](https://morningstar-enterprises.github.io/ue-amethyst-git-plugin/) · [Features](#features) · [Install](#install) · [Configure](#configure) · [Daily workflow](#daily-workflow) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
 Amethyst Git Source Control brings Git and Git LFS into Unreal Editor. Compare a Blueprint with yesterday’s revision, see who has a map checked out, and review exactly what goes into your next commit.
 
