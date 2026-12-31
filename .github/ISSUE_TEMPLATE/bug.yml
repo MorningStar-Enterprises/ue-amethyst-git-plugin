@@ -1,0 +1,59 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : bug.yml
+#  Scope        : Amethyst Git Source Control
+#  Description  : Collect reproducible plugin failures without confidential data.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+name: Bug report
+description: Report a reproducible failure in the editor or during installation.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Remove credentials, remote URLs, personal data and proprietary project details before submitting.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include engine version and distribution, plugin revision, installation method, OS, compiler, Git and Git LFS versions.
+    validations:
+      required: true
+  - type: dropdown
+    id: topology
+    attributes:
+      label: Repository setup
+      options:
+        - Local only
+        - Remote without LFS locking
+        - Remote with LFS locking
+        - Not applicable or unknown
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the starting file state, editor settings and smallest reproducible sequence.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Sanitized logs or screenshots
+      description: Include relevant lines from the revision control log or UBT output.

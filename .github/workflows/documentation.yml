@@ -1,0 +1,53 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : documentation.yml
+#  Scope        : Amethyst Git Source Control
+#  Description  : Build the documentation as a downloadable review artifact.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+name: Doxygen reference
+on:
+  push:
+    branches: [dev]
+    paths: ['Source/**', 'Documentation/**', 'AmethystGitSourceControl.uplugin', '.github/workflows/documentation.yml']
+  pull_request:
+    paths: ['Source/**', 'Documentation/**', 'AmethystGitSourceControl.uplugin', '.github/workflows/documentation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install verified Doxygen 1.15.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/doxygen/doxygen/releases/download/Release_1_15_0/doxygen-1.15.0.linux.bin.tar.gz -o doxygen.tar.gz
+          echo '0ec2e5b2c3cd82b7106d19cb42d8466450730b8cb7a9e85af712be38bf4523a1  doxygen.tar.gz' | sha256sum -c -
+          tar -xzf doxygen.tar.gz
+          echo "$RUNNER_TEMP/doxygen-1.15.0/bin" >> "$GITHUB_PATH"
+      - name: Build and check the reference
+        run: |
+          doxygen Documentation/Doxyfile
+          test -s Documentation/Generated/html/index.html
+          test -s Documentation/Generated/html/class_f_amethyst_git_source_control_provider.html
+          test -s Documentation/Generated/html/workflow.svg
+          test -s Documentation/Generated/html/locking.svg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-reference
+          path: Documentation/Generated/html
+          if-no-files-found: error

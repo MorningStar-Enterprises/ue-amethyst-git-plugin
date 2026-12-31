@@ -1,0 +1,39 @@
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+#  File         : feature.yml
+#  Scope        : Amethyst Git Source Control
+#  Description  : Collect feature proposals and acceptance criteria.
+#
+#  Author       : MorningStar Enterprises and contributors
+#
+#  Creation Date     : 2014-05-03T22:42:11+02:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
+#  Version           : 1.0.0
+#
+#  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
+#
+#  Copyright(C) 2026 MorningStar Enterprises. Distributed under the MIT License.
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+name: Feature request
+description: Propose an improvement to an editor or Git workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Current workflow
+      description: Who encounters the problem, in which engine versions and under what conditions?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed behavior
+      description: Describe a concrete example and how a reviewer could verify the outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and compatibility
+      description: Include any workarounds and effects on local repositories, locks or existing settings.

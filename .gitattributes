@@ -6,7 +6,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2026-12-27T23:03:34-03:00
-#  Modification Date : 2026-12-27T23:08:12-03:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -35,3 +35,8 @@
 *.ico binary -filter
 *.bmp binary -filter
 *.svg text eol=lf
+*.ttf binary -filter
+*.css text eol=lf
+*.py text eol=lf
+*.dox text eol=lf
+Doxyfile text eol=lf

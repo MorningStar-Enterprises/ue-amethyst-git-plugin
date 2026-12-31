@@ -6,7 +6,7 @@
 #  Author       : MorningStar Enterprises and contributors
 #
 #  Creation Date     : 2014-05-03T22:42:11+02:00
-#  Modification Date : 2026-12-27T23:08:12-03:00
+#  Modification Date : 2026-12-30T04:42:05-03:00
 #  Version           : 1.0.0
 #
 #  Notes : Dates refer to repository paths. See Git history for individual authors and LICENSE.txt for attribution.
@@ -47,3 +47,6 @@ Thumbs.db
 *.bak
 *.orig
 *.rej
+# Local documentation output
+/Documentation/Generated/
+__pycache__/
